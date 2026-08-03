@@ -11,7 +11,15 @@ import {
 
 const DB_NAME = "miaomiao-ielts-reader";
 const DB_VERSION = 1;
-const DEFAULT_SETTINGS: AppSettings = { pageSize: 12, screeningPage: 0, sort: "displayOrder" };
+const DEFAULT_SETTINGS: AppSettings = {
+  pageSize: 12,
+  screeningPage: 0,
+  sort: "displayOrder",
+  overviewIndex: 0,
+  overviewFlaggedIndex: 0,
+  overviewAutoPlay: true,
+  overviewAccent: "uk",
+};
 
 let connection: Promise<IDBDatabase> | undefined;
 

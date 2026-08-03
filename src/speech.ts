@@ -9,11 +9,10 @@ export function findVoice(voices: SpeechSynthesisVoice[], accent: Accent): Speec
 export function speak(text: string, accent: Accent, rate = 1): string | undefined {
   if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return "当前浏览器不支持系统发音";
   const voice = findVoice(window.speechSynthesis.getVoices(), accent);
-  if (!voice) return `没有找到${accent === "uk" ? "英音" : "美音"}或其他英语语音，请在系统中安装英语语音包`;
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.voice = voice;
-  utterance.lang = voice.lang;
+  if (voice) utterance.voice = voice;
+  utterance.lang = voice?.lang ?? (accent === "uk" ? "en-GB" : "en-US");
   utterance.rate = rate;
   window.speechSynthesis.speak(utterance);
   return undefined;

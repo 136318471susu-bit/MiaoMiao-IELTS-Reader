@@ -36,6 +36,8 @@ export interface ReviewEvent {
 
 export interface LearningRecord {
   wordId: string;
+  overviewSeenAt?: string;
+  overviewFlagged?: boolean;
   status?: LearningStatus;
   initialStatus?: LearningStatus;
   meaningRecognition: number;
@@ -77,6 +79,10 @@ export interface AppSettings {
   pageSize: 10 | 12 | 15;
   screeningPage: number;
   sort: "displayOrder" | "alphabetical";
+  overviewIndex: number;
+  overviewFlaggedIndex: number;
+  overviewAutoPlay: boolean;
+  overviewAccent: "uk" | "us";
 }
 
 export interface FullBackup {

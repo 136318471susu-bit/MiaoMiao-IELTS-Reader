@@ -1,5 +1,5 @@
 import sample from "../public/sample-word-bank.json";
-import { completeScreeningPage, emptyRecord, markStatus, paginateWords, revealMeaning, scheduleReview } from "./learning";
+import { completeScreeningPage, emptyRecord, markOverviewWord, markStatus, paginateWords, revealMeaning, scheduleReview } from "./learning";
 import type { LearningRecord, WordEntry } from "./types";
 
 const words = Array.from({ length: 30 }, (_, index) => ({ id: `w${index}` })) as WordEntry[];
@@ -21,6 +21,19 @@ describe("screening and review rules", () => {
     expect(result.autoKnown).toBe(5);
     expect(result.records[0].status).toBe("unknown");
     expect(result.records.slice(1).every((record) => record.status === "known")).toBe(true);
+  });
+
+  it("keeps overview marks separate from screening results", () => {
+    const now = new Date("2026-08-03T00:00:00Z");
+    const flagged = markOverviewWord(undefined, "w1", true, now);
+    expect(flagged.overviewFlagged).toBe(true);
+    expect(flagged.overviewSeenAt).toBe(now.toISOString());
+    expect(flagged.status).toBeUndefined();
+
+    const screened = markStatus(flagged, "w1", "known");
+    const cleared = markOverviewWord(screened, "w1", false, now);
+    expect(cleared.overviewFlagged).toBe(false);
+    expect(cleared.status).toBe("known");
   });
 
   it("uses 1, 3, 7 then 14 and 30 day intervals", () => {

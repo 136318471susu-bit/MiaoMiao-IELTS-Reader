@@ -28,6 +28,20 @@ export function markStatus(record: LearningRecord | undefined, wordId: string, s
   };
 }
 
+export function markOverviewWord(
+  record: LearningRecord | undefined,
+  wordId: string,
+  flagged: boolean,
+  now = new Date(),
+): LearningRecord {
+  const current = record ?? emptyRecord(wordId);
+  return {
+    ...current,
+    overviewSeenAt: now.toISOString(),
+    overviewFlagged: flagged,
+  };
+}
+
 export function revealMeaning(record: LearningRecord | undefined, wordId: string): LearningRecord {
   if (record?.status) return record;
   return markStatus(record, wordId, "fuzzy");

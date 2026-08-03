@@ -20,6 +20,7 @@ import {
   completeScreeningPage,
   dueNow,
   markStatus,
+  markOverviewWord,
   paginateWords,
   revealMeaning,
   scheduleReview,
@@ -38,9 +39,10 @@ import type {
   WordEntry,
 } from "./types";
 
-type Tab = "today" | "screen" | "listen" | "words" | "progress";
+type Tab = "today" | "overview" | "screen" | "listen" | "words" | "progress";
 const TABS: Array<{ id: Tab; label: string; icon: string }> = [
   { id: "today", label: "今日", icon: "⌂" },
+  { id: "overview", label: "过词", icon: "▶" },
   { id: "screen", label: "筛词", icon: "✓" },
   { id: "listen", label: "听读", icon: "◉" },
   { id: "words", label: "词库", icon: "Aa" },
@@ -57,7 +59,15 @@ function App() {
   const [bank, setBank] = useState<WordBank>();
   const [records, setRecords] = useState<Map<string, LearningRecord>>(new Map());
   const [articles, setArticles] = useState<ReadingArticle[]>([]);
-  const [settings, setSettingsState] = useState<AppSettings>({ pageSize: 12, screeningPage: 0, sort: "displayOrder" });
+  const [settings, setSettingsState] = useState<AppSettings>({
+    pageSize: 12,
+    screeningPage: 0,
+    sort: "displayOrder",
+    overviewIndex: 0,
+    overviewFlaggedIndex: 0,
+    overviewAutoPlay: true,
+    overviewAccent: "uk",
+  });
   const [tab, setTab] = useState<Tab>("today");
   const [detailWord, setDetailWord] = useState<WordEntry>();
   const [message, setMessage] = useState("");
@@ -152,6 +162,17 @@ function App() {
 
       <main className="main-content">
         {tab === "today" && <TodayScreen words={words} records={records} onTab={setTab} onUpdate={updateRecord} onOpenWord={openWord} />}
+        {tab === "overview" && (
+          <OverviewScreen
+            words={words}
+            records={records}
+            settings={settings}
+            onSettings={updateSettings}
+            onUpdate={updateRecord}
+            onTab={setTab}
+            onMessage={setMessage}
+          />
+        )}
         {tab === "screen" && (
           <ScreeningScreen
             words={words}
@@ -162,6 +183,7 @@ function App() {
             onUpdateMany={updateManyRecords}
             onOpenWord={openWord}
             onAudit={(word) => setAuditWord(word)}
+            onTab={setTab}
           />
         )}
         {tab === "listen" && (
@@ -271,6 +293,9 @@ function TodayScreen({ words, records, onTab, onUpdate, onOpenWord }: {
   const allDue = words.filter((word) => { const record = records.get(word.id); return record && dueNow(record); });
   const due = fiveMode ? allDue.slice(0, 5) : allDue;
   const screened = [...records.values()].filter((record) => record.status).length;
+  const overviewSeen = words.filter((word) => records.get(word.id)?.overviewSeenAt).length;
+  const overviewFlagged = words.filter((word) => records.get(word.id)?.overviewFlagged).length;
+  const overviewComplete = overviewSeen === words.length;
   const targets = words.filter((word) => ["unknown", "fuzzy", "listening"].includes(records.get(word.id)?.status ?? "")).slice(0, 6);
   const current = due[reviewIndex];
   const estimate = Math.max(5, Math.ceil((due.length * 0.6 + Math.min(12, words.length - screened) * 0.25)));
@@ -285,7 +310,7 @@ function TodayScreen({ words, records, onTab, onUpdate, onOpenWord }: {
 
   return (
     <div className="screen-stack">
-      <section className="welcome-panel"><p className="eyebrow">今天，轻松一点</p><h1>{allDue.length ? `有 ${allDue.length} 个词到期复习` : "今天没有到期压力"}</h1><p>预计 {estimate} 分钟完成。先复习薄弱词，再继续快速筛词。</p><div className="metric-row"><div><strong>{allDue.length}</strong><span>待复习</span></div><div><strong>{words.length - screened}</strong><span>待筛词</span></div><div><strong>{targets.length}</strong><span>听读目标</span></div></div></section>
+      <section className="welcome-panel"><p className="eyebrow">今天，轻松一点</p><h1>{overviewComplete ? (allDue.length ? `有 ${allDue.length} 个词到期复习` : "今天没有到期压力") : `先整体过词：${overviewSeen} / ${words.length}`}</h1><p>{overviewComplete ? `预计 ${estimate} 分钟完成。整体过词已完成，可以用筛词检验效果。` : "单词会逐个自动朗读；看不懂就做标记，下次只看标记词。完成一轮后再筛词测验。"}</p><div className="metric-row"><div><strong>{overviewSeen}</strong><span>已整体过词</span></div><div><strong>{overviewFlagged}</strong><span>待再看</span></div><div><strong>{words.length - screened}</strong><span>待筛词</span></div></div></section>
       {current ? (
         <section className="review-card">
           <div className="section-heading"><div><span className="pill">复习 {Math.min(reviewIndex + 1, due.length)}/{due.length}</span><h2>{listeningMode ? "听音辨义" : current.headword}</h2></div><button className="text-button" onClick={() => onOpenWord(current)}>详情</button></div>
@@ -293,21 +318,144 @@ function TodayScreen({ words, records, onTab, onUpdate, onOpenWord }: {
           {!revealed ? <div className="review-actions"><button className="secondary-button" onClick={() => { setListeningMode(true); speak(current.headword, "uk", 0.86); }}>改为听音</button><button className="primary-button" onClick={() => setRevealed(true)}>显示答案</button></div> : <><div className="answer-box">{current.meanings.join("；")}</div><div className="feedback-grid"><button onClick={() => feedback("forgot")}>忘了<small>1 天后</small></button><button onClick={() => feedback("slow")}>想了很久<small>3 天后</small></button><button onClick={() => feedback("instant")}>秒懂<small>7 天起</small></button></div></>}
         </section>
       ) : <section className="calm-card"><span>✓</span><div><h2>到期复习已完成</h2><p>可以继续筛一页新词，或者用薄弱词生成今天的听读短文。</p></div></section>}
-      <div className="two-actions"><button className="primary-button" onClick={() => onTab("screen")}>继续筛词</button><button className="secondary-button" onClick={() => onTab("listen")}>准备听读</button></div>
+      <div className="two-actions"><button className="primary-button" onClick={() => onTab(overviewComplete ? "screen" : "overview")}>{overviewComplete ? "开始筛词测验" : "继续整体过词"}</button><button className="secondary-button" onClick={() => onTab("listen")}>准备听读</button></div>
       <button className="five-minute" onClick={() => allDue.length ? setFiveMode(true) : onTab("screen")}><strong>{fiveMode ? "5 分钟模式已开启" : "今天只练 5 分钟"}</strong><span>最多复习 5 个到期词，不记录连续打卡</span></button>
     </div>
   );
 }
 
-function ScreeningScreen({ words, records, settings, onSettings, onUpdate, onUpdateMany, onOpenWord, onAudit }: {
+type OverviewMode = "all" | "flagged";
+
+function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab, onMessage }: {
+  words: WordEntry[];
+  records: Map<string, LearningRecord>;
+  settings: AppSettings;
+  onSettings: (settings: AppSettings) => Promise<void>;
+  onUpdate: (record: LearningRecord) => Promise<void>;
+  onTab: (tab: Tab) => void;
+  onMessage: (value: string) => void;
+}) {
+  const [mode, setMode] = useState<OverviewMode>("all");
+  const flaggedWords = useMemo(() => words.filter((word) => records.get(word.id)?.overviewFlagged), [words, records]);
+  const reviewWords = mode === "all" ? words : flaggedWords;
+  const storedIndex = mode === "all" ? settings.overviewIndex : settings.overviewFlaggedIndex;
+  const allFinished = mode === "all" && words.length > 0 && storedIndex >= words.length;
+  const currentIndex = mode === "flagged" && reviewWords.length
+    ? storedIndex % reviewWords.length
+    : Math.max(0, Math.min(storedIndex, Math.max(0, reviewWords.length - 1)));
+  const current = allFinished ? undefined : reviewWords[currentIndex];
+  const seenCount = words.filter((word) => records.get(word.id)?.overviewSeenAt).length;
+
+  const play = (word = current, accent = settings.overviewAccent) => {
+    if (!word) return;
+    const error = speak(word.headword, accent, 0.88);
+    if (error) onMessage(error);
+  };
+
+  useEffect(() => {
+    if (!current || !settings.overviewAutoPlay) return;
+    play(current);
+    return () => {
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    };
+  }, [current?.id, settings.overviewAutoPlay, settings.overviewAccent]);
+
+  const saveIndex = async (next: number) => {
+    await onSettings(mode === "all"
+      ? { ...settings, overviewIndex: next }
+      : { ...settings, overviewFlaggedIndex: next });
+  };
+
+  const move = async (delta: number) => {
+    if (!reviewWords.length) return;
+    if (mode === "all") await saveIndex(Math.max(0, Math.min(currentIndex + delta, words.length - 1)));
+    else await saveIndex((currentIndex + delta + reviewWords.length) % reviewWords.length);
+  };
+
+  const markAndContinue = async (flagged: boolean) => {
+    if (!current) return;
+    await onUpdate(markOverviewWord(records.get(current.id), current.id, flagged));
+    if (mode === "all") {
+      await saveIndex(Math.min(currentIndex + 1, words.length));
+      return;
+    }
+    const remainingCount = reviewWords.length - (flagged ? 0 : 1);
+    await saveIndex(remainingCount > 0 ? (flagged ? (currentIndex + 1) % remainingCount : currentIndex % remainingCount) : 0);
+  };
+
+  const switchMode = async (nextMode: OverviewMode) => {
+    setMode(nextMode);
+    if (nextMode === "flagged" && flaggedWords.length && settings.overviewFlaggedIndex >= flaggedWords.length) {
+      await onSettings({ ...settings, overviewFlaggedIndex: 0 });
+    }
+  };
+
+  return (
+    <div className="screen-stack overview-screen">
+      <section className="compact-header overview-header">
+        <div><p className="eyebrow">整体过词</p><h1>{seenCount} / {words.length} 已看</h1></div>
+        <span className="overview-flag-count">{flaggedWords.length} 个待再看</span>
+      </section>
+
+      <div className="overview-mode-switch" role="group" aria-label="过词范围">
+        <button className={mode === "all" ? "active" : ""} onClick={() => switchMode("all")}>全部词 {words.length}</button>
+        <button className={mode === "flagged" ? "active" : ""} onClick={() => switchMode("flagged")}>只看标记 {flaggedWords.length}</button>
+      </div>
+
+      {reviewWords.length > 0 && <div className="progress-line"><span style={{ width: `${allFinished ? 100 : ((currentIndex + 1) / reviewWords.length) * 100}%` }} /></div>}
+
+      {allFinished ? (
+        <section className="overview-complete">
+          <span>✓</span>
+          <p className="eyebrow">一轮完成</p>
+          <h2>你已经看完全部 {words.length} 个单词</h2>
+          <p>其中 {flaggedWords.length} 个标记为待再看。现在可以先复习标记词，或者进入筛词测验学习效果。</p>
+          <div className="two-actions"><button className="secondary-button" onClick={() => switchMode("flagged")} disabled={!flaggedWords.length}>复习标记词</button><button className="primary-button" onClick={() => onTab("screen")}>开始筛词测验</button></div>
+          <button className="text-button" onClick={() => onSettings({ ...settings, overviewIndex: 0 })}>从头再过一遍</button>
+        </section>
+      ) : current ? (
+        <>
+          <section className={`overview-card ${records.get(current.id)?.overviewFlagged ? "is-flagged" : ""}`}>
+            {records.get(current.id)?.overviewFlagged && <span className="overview-marked-pill">已标记待再看</span>}
+            <button className="overview-word-button" onClick={() => play()} aria-label={`朗读 ${current.headword}`}>
+              <span className="overview-play-icon">▶</span>
+              <strong>{current.headword}</strong>
+            </button>
+            <div className="overview-word-meta">{safePhonetic(current.rawPhonetic) && <span>[{safePhonetic(current.rawPhonetic)}]</span>}<span>{current.partOfSpeech || "词性待复核"}</span></div>
+            <p className="overview-meaning">{current.meanings.join("；") || "中文释义待人工复核"}</p>
+            <p className="overview-position">第 {currentIndex + 1} / {reviewWords.length} 个 · 点击单词可再次朗读</p>
+          </section>
+
+          <section className="overview-controls">
+            <label><input type="checkbox" checked={settings.overviewAutoPlay} onChange={(event) => onSettings({ ...settings, overviewAutoPlay: event.target.checked })} />自动朗读每个单词</label>
+            <label>发音<select value={settings.overviewAccent} onChange={(event) => { const accent = event.target.value as Accent; onSettings({ ...settings, overviewAccent: accent }); play(current, accent); }}><option value="uk">英音</option><option value="us">美音</option></select></label>
+            <button onClick={() => play()}>再读一次</button>
+          </section>
+
+          <div className="overview-actions">
+            <button className="secondary-button" onClick={() => move(-1)} disabled={mode === "all" && currentIndex === 0}>上一个</button>
+            <button className="overview-flag-button" onClick={() => markAndContinue(true)}>{mode === "flagged" ? "还是不懂，下一个" : "不懂，标记后继续"}</button>
+            <button className="primary-button" onClick={() => markAndContinue(false)}>{mode === "flagged" ? "现在懂了，移出标记" : "看过了，下一个"}</button>
+          </div>
+        </>
+      ) : (
+        <section className="overview-empty"><span>✓</span><h2>目前没有标记词</h2><p>回到“全部词”，遇到不懂的词点击“标记后继续”，它就会出现在这里。</p><button className="primary-button" onClick={() => switchMode("all")}>查看全部词</button></section>
+      )}
+    </div>
+  );
+}
+
+function ScreeningScreen({ words, records, settings, onSettings, onUpdate, onUpdateMany, onOpenWord, onAudit, onTab }: {
   words: WordEntry[]; records: Map<string, LearningRecord>; settings: AppSettings;
   onSettings: (settings: AppSettings) => Promise<void>; onUpdate: (record: LearningRecord) => Promise<void>;
   onUpdateMany: (records: LearningRecord[]) => Promise<void>; onOpenWord: (word: WordEntry) => void; onAudit: (word: WordEntry) => void;
+  onTab: (tab: Tab) => void;
 }) {
   const pageCount = Math.max(1, Math.ceil(words.length / settings.pageSize));
   const page = Math.min(settings.screeningPage, pageCount - 1);
   const pageWords = paginateWords(words, page, settings.pageSize);
   const screened = [...records.values()].filter((record) => record.status).length;
+  const overviewSeen = words.filter((word) => records.get(word.id)?.overviewSeenAt).length;
   const unmarked = pageWords.filter((word) => !records.get(word.id)?.status);
 
   const go = async (nextPage: number) => onSettings({ ...settings, screeningPage: Math.max(0, Math.min(nextPage, pageCount - 1)) });
@@ -326,8 +474,9 @@ function ScreeningScreen({ words, records, settings, onSettings, onUpdate, onUpd
   return (
     <div className="screen-stack">
       <section className="compact-header"><div><p className="eyebrow">快速筛词</p><h1>第 {page + 1} / {pageCount} 页</h1></div><label>每页<select value={settings.pageSize} onChange={(event) => onSettings({ ...settings, pageSize: Number(event.target.value) as 10 | 12 | 15, screeningPage: 0 })}><option value="10">10 词</option><option value="12">12 词</option><option value="15">15 词</option></select></label></section>
+      {overviewSeen < words.length && <section className="workflow-note"><div><strong>建议先完成整体过词</strong><span>目前已看 {overviewSeen} / {words.length}；筛词用于之后测验复习效果。</span></div><button onClick={() => onTab("overview")}>返回整体过词</button></section>}
       <div className="progress-line"><span style={{ width: `${words.length ? (screened / words.length) * 100 : 0}%` }} /></div>
-      <p className="helper-text">点击单词查看释义；查看后，未分类词会自动标为“模糊”。</p>
+      <p className="helper-text">这是过词后的效果测验。点击单词查看释义；查看后，未分类词会自动标为“模糊”。</p>
       <div className="word-grid">
         {pageWords.map((word) => <ScreenWordCard key={word.id} word={word} record={records.get(word.id)} onStatus={(status) => onUpdate(markStatus(records.get(word.id), word.id, status))} onOpen={() => onOpenWord(word)} />)}
       </div>
@@ -379,19 +528,20 @@ function DictionaryScreen({ words, records, settings, onSettings, onOpenWord, on
   onBankFile: (file: File) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<LearningStatus | "all" | "wrong">("all");
+  const [filter, setFilter] = useState<LearningStatus | "all" | "wrong" | "overview">("all");
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     const result = words.filter((word) => {
       const record = records.get(word.id);
       const matchesQuery = !normalized || word.headword.toLowerCase().includes(normalized) || word.meanings.some((meaning) => meaning.includes(query.trim()));
-      const matchesFilter = filter === "all" || (filter === "wrong" ? record?.recentlyWrong : record?.status === filter);
+      const matchesFilter = filter === "all"
+        || (filter === "wrong" ? record?.recentlyWrong : filter === "overview" ? record?.overviewFlagged : record?.status === filter);
       return matchesQuery && matchesFilter;
     });
     return result.sort(settings.sort === "alphabetical" ? (a, b) => a.headword.localeCompare(b.headword) : (a, b) => a.displayOrder - b.displayOrder);
   }, [words, records, query, filter, settings.sort]);
 
-  return <div className="screen-stack"><section className="compact-header dictionary-header"><div><p className="eyebrow">我的词库</p><h1>{filtered.length} 个结果</h1></div><div className="dictionary-toolbar"><label className="dictionary-import">导入/更换词库<input type="file" accept="application/json,.json" aria-label="导入/更换词库" onChange={(event) => { const file = event.target.files?.[0]; if (file) onBankFile(file); event.target.value = ""; }} /></label><label>排序<select value={settings.sort} onChange={(event) => onSettings({ ...settings, sort: event.target.value as AppSettings["sort"] })}><option value="displayOrder">词表顺序</option><option value="alphabetical">字母顺序</option></select></label></div></section><input className="search-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索英文或中文释义" aria-label="搜索词库" /><div className="filter-chips"><button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>全部</button>{STATUS_OPTIONS.map((option) => <button key={option.id} className={filter === option.id ? "active" : ""} onClick={() => setFilter(option.id)}>{option.short}</button>)}<button className={filter === "wrong" ? "active" : ""} onClick={() => setFilter("wrong")}>近期错词</button></div><div className="dictionary-list">{filtered.slice(0, 250).map((word) => <button key={word.id} onClick={() => onOpenWord(word)}><div><strong>{word.headword}</strong><span>{word.partOfSpeech}</span></div><p>{word.meanings.join("；") || "释义待复核"}</p><small>{statusLabel(records.get(word.id)?.status)}</small></button>)}</div>{filtered.length > 250 && <p className="helper-text">结果较多，当前显示前 250 个；输入关键词可继续缩小范围。</p>}</div>;
+  return <div className="screen-stack"><section className="compact-header dictionary-header"><div><p className="eyebrow">我的词库</p><h1>{filtered.length} 个结果</h1></div><div className="dictionary-toolbar"><label className="dictionary-import">导入/更换词库<input type="file" accept="application/json,.json" aria-label="导入/更换词库" onChange={(event) => { const file = event.target.files?.[0]; if (file) onBankFile(file); event.target.value = ""; }} /></label><label>排序<select value={settings.sort} onChange={(event) => onSettings({ ...settings, sort: event.target.value as AppSettings["sort"] })}><option value="displayOrder">词表顺序</option><option value="alphabetical">字母顺序</option></select></label></div></section><input className="search-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索英文或中文释义" aria-label="搜索词库" /><div className="filter-chips"><button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>全部</button><button className={filter === "overview" ? "active" : ""} onClick={() => setFilter("overview")}>过词标记</button>{STATUS_OPTIONS.map((option) => <button key={option.id} className={filter === option.id ? "active" : ""} onClick={() => setFilter(option.id)}>{option.short}</button>)}<button className={filter === "wrong" ? "active" : ""} onClick={() => setFilter("wrong")}>近期错词</button></div><div className="dictionary-list">{filtered.slice(0, 250).map((word) => { const record = records.get(word.id); return <button key={word.id} onClick={() => onOpenWord(word)}><div><strong>{word.headword}</strong><span>{word.partOfSpeech}</span></div><p>{word.meanings.join("；") || "释义待复核"}</p><small>{record?.overviewFlagged ? `待再看${record.status ? ` · ${statusLabel(record.status)}` : ""}` : statusLabel(record?.status)}</small></button>; })}</div>{filtered.length > 250 && <p className="helper-text">结果较多，当前显示前 250 个；输入关键词可继续缩小范围。</p>}</div>;
 }
 
 function ListeningScreen({ words, records, articles, onOpenWord, onUpdate, onMessage, onArticles }: {
@@ -473,6 +623,8 @@ function ProgressScreen({ bank, records, articles, settings, onBankFile, onResto
 }) {
   const values = [...records.values()];
   const screened = values.filter((record) => record.status);
+  const overviewSeen = bank.words.filter((word) => records.get(word.id)?.overviewSeenAt).length;
+  const overviewFlagged = bank.words.filter((word) => records.get(word.id)?.overviewFlagged).length;
   const count = (status: LearningStatus) => screened.filter((record) => record.status === status).length;
   const mastered = values.filter((record) => record.mastered).length;
   const sevenDaysAgo = Date.now() - 7 * 86400000;
@@ -483,7 +635,7 @@ function ProgressScreen({ bank, records, articles, settings, onBankFile, onResto
   const exportProgress = async () => { downloadJson(`妙妙雅思-学习进度-${new Date().toISOString().slice(0, 10)}.json`, await makeProgressBackup()); onMessage("学习进度已导出"); };
   const initialKnownRate = screened.length ? Math.round(count("known") / screened.length * 100) : 0;
 
-  return <div className="screen-stack"><section className="compact-header"><div><p className="eyebrow">学习进度</p><h1>{screened.length} / {bank.wordCount} 已筛</h1></div><span className="big-rate">{Math.round(screened.length / bank.wordCount * 100)}%</span></section><div className="stats-grid"><Stat label="初始认识率" value={`${initialKnownRate}%`} /><Stat label="模糊" value={count("fuzzy")} /><Stat label="不认识" value={count("unknown")} /><Stat label="听不出" value={count("listening")} /><Stat label="已掌握" value={mastered} /><Stat label="历史短文" value={articles.length} /><Stat label="近 7 天复习正确率" value={`${rate(recentEvents)}%`} /><Stat label="近 7 天听音正确率" value={`${rate(listeningEvents)}%`} /></div><section className="panel"><h2>数据与备份</h2><p className="helper-text">手机和电脑不会自动同步。可以用备份文件手动迁移；清除浏览器数据前请先导出。</p><div className="data-actions"><button onClick={exportFull}>导出完整备份</button><button onClick={exportProgress}>仅导出学习进度</button><label>从备份恢复<input type="file" accept="application/json,.json" onChange={(event) => event.target.files?.[0] && onRestore(event.target.files[0])} /></label><label>重新导入词库<input type="file" accept="application/json,.json" onChange={(event) => event.target.files?.[0] && onBankFile(event.target.files[0])} /></label></div><button className="danger-button" onClick={onReset}>重置当前浏览器数据</button></section><section className="privacy-note"><strong>隐私提醒</strong><p>私人词库、学习记录和短文都保存在当前设备的 IndexedDB 中，不会由本应用上传。备份 JSON 可能含私人词库，不要放进公开仓库。</p><p>当前每页 {settings.pageSize} 词，筛词位置会自动保存。</p></section></div>;
+  return <div className="screen-stack"><section className="compact-header"><div><p className="eyebrow">学习进度</p><h1>{screened.length} / {bank.wordCount} 已筛</h1></div><span className="big-rate">{Math.round(screened.length / bank.wordCount * 100)}%</span></section><div className="stats-grid"><Stat label="已整体过词" value={`${overviewSeen}/${bank.wordCount}`} /><Stat label="过词标记" value={overviewFlagged} /><Stat label="初始认识率" value={`${initialKnownRate}%`} /><Stat label="模糊" value={count("fuzzy")} /><Stat label="不认识" value={count("unknown")} /><Stat label="听不出" value={count("listening")} /><Stat label="已掌握" value={mastered} /><Stat label="历史短文" value={articles.length} /><Stat label="近 7 天复习正确率" value={`${rate(recentEvents)}%`} /><Stat label="近 7 天听音正确率" value={`${rate(listeningEvents)}%`} /></div><section className="panel"><h2>数据与备份</h2><p className="helper-text">手机和电脑不会自动同步。可以用备份文件手动迁移；清除浏览器数据前请先导出。</p><div className="data-actions"><button onClick={exportFull}>导出完整备份</button><button onClick={exportProgress}>仅导出学习进度</button><label>从备份恢复<input type="file" accept="application/json,.json" onChange={(event) => event.target.files?.[0] && onRestore(event.target.files[0])} /></label><label>重新导入词库<input type="file" accept="application/json,.json" onChange={(event) => event.target.files?.[0] && onBankFile(event.target.files[0])} /></label></div><button className="danger-button" onClick={onReset}>重置当前浏览器数据</button></section><section className="privacy-note"><strong>隐私提醒</strong><p>私人词库、学习记录和短文都保存在当前设备的 IndexedDB 中，不会由本应用上传。备份 JSON 可能含私人词库，不要放进公开仓库。</p><p>整体过词和筛词位置都会自动保存；当前筛词每页 {settings.pageSize} 词。</p></section></div>;
 }
 
 function Stat({ label, value }: { label: string; value: string | number }) {
