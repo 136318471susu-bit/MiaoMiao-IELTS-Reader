@@ -54,6 +54,7 @@ const STATUS_OPTIONS: Array<{ id: LearningStatus; label: string; short: string }
   { id: "unknown", label: "不认识", short: "不认识" },
   { id: "listening", label: "看得懂但听不出", short: "听不出" },
 ];
+const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 function App() {
   const [bank, setBank] = useState<WordBank>();
@@ -326,8 +327,7 @@ function TodayScreen({ words, records, onTab, onUpdate, onOpenWord }: {
   );
 }
 
-type OverviewMode = "all" | "flagged";
-type OverviewStartRule = "resume" | "first" | "number" | "word" | "flagged";
+type OverviewMode = "all" | "flagged" | "letter";
 
 function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab, onMessage }: {
   words: WordEntry[];
@@ -339,17 +339,19 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
   onMessage: (value: string) => void;
 }) {
   const [mode, setMode] = useState<OverviewMode>("all");
-  const [startRule, setStartRule] = useState<OverviewStartRule>("resume");
-  const [startValue, setStartValue] = useState(String(Math.min(settings.overviewIndex + 1, words.length)));
+  const [activeLetter, setActiveLetter] = useState("");
+  const [letterIndex, setLetterIndex] = useState(0);
   const continuousTimerRef = useRef<number | undefined>(undefined);
   const flaggedWords = useMemo(() => words.filter((word) => records.get(word.id)?.overviewFlagged), [words, records]);
-  const reviewWords = mode === "all" ? words : flaggedWords;
-  const storedIndex = mode === "all" ? settings.overviewIndex : settings.overviewFlaggedIndex;
-  const allFinished = mode === "all" && words.length > 0 && storedIndex >= words.length;
+  const letterCounts = useMemo(() => new Map(ALPHABET.map((letter) => [letter, words.filter((word) => word.headword.toUpperCase().startsWith(letter)).length])), [words]);
+  const letterWords = useMemo(() => activeLetter ? words.filter((word) => word.headword.toUpperCase().startsWith(activeLetter)) : [], [words, activeLetter]);
+  const reviewWords = mode === "all" ? words : mode === "flagged" ? flaggedWords : letterWords;
+  const storedIndex = mode === "all" ? settings.overviewIndex : mode === "flagged" ? settings.overviewFlaggedIndex : letterIndex;
+  const listFinished = mode !== "flagged" && reviewWords.length > 0 && storedIndex >= reviewWords.length;
   const currentIndex = mode === "flagged" && reviewWords.length
     ? storedIndex % reviewWords.length
     : Math.max(0, Math.min(storedIndex, Math.max(0, reviewWords.length - 1)));
-  const current = allFinished ? undefined : reviewWords[currentIndex];
+  const current = listFinished ? undefined : reviewWords[currentIndex];
   const seenCount = words.filter((word) => records.get(word.id)?.overviewSeenAt).length;
 
   const play = (word = current, accent = settings.overviewAccent, onEnd?: () => void) => {
@@ -359,15 +361,17 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
   };
 
   const saveIndex = async (next: number) => {
-    await onSettings(mode === "all"
-      ? { ...settings, overviewIndex: next }
-      : { ...settings, overviewFlaggedIndex: next });
+    if (mode === "letter") {
+      setLetterIndex(next);
+      return;
+    }
+    await onSettings(mode === "all" ? { ...settings, overviewIndex: next } : { ...settings, overviewFlaggedIndex: next });
   };
 
   const move = async (delta: number) => {
     if (!reviewWords.length) return;
-    if (mode === "all") await saveIndex(Math.max(0, Math.min(currentIndex + delta, words.length - 1)));
-    else await saveIndex((currentIndex + delta + reviewWords.length) % reviewWords.length);
+    if (mode === "flagged") await saveIndex((currentIndex + delta + reviewWords.length) % reviewWords.length);
+    else await saveIndex(Math.max(0, Math.min(currentIndex + delta, reviewWords.length - 1)));
   };
 
   const markAndContinue = async (flagged: boolean) => {
@@ -377,58 +381,32 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
       await saveIndex(Math.min(currentIndex + 1, words.length));
       return;
     }
+    if (mode === "letter") {
+      await saveIndex(Math.min(currentIndex + 1, reviewWords.length));
+      return;
+    }
     const remainingCount = reviewWords.length - (flagged ? 0 : 1);
     await saveIndex(remainingCount > 0 ? (flagged ? (currentIndex + 1) % remainingCount : currentIndex % remainingCount) : 0);
   };
 
-  const switchMode = async (nextMode: OverviewMode) => {
+  const switchMode = async (nextMode: "all" | "flagged") => {
     setMode(nextMode);
+    setActiveLetter("");
     if (nextMode === "flagged" && flaggedWords.length && settings.overviewFlaggedIndex >= flaggedWords.length) {
       await onSettings({ ...settings, overviewFlaggedIndex: 0 });
     }
   };
 
-  const applyStartRule = async () => {
-    if (startRule === "flagged") {
-      if (!flaggedWords.length) {
-        onMessage("目前没有标记词");
-        return;
-      }
-      setMode("flagged");
-      await onSettings({ ...settings, overviewFlaggedIndex: 0 });
-      onMessage("已从第一个标记词开始");
-      return;
-    }
-
-    let nextIndex = settings.overviewIndex;
-    if (startRule === "first") nextIndex = 0;
-    if (startRule === "number") {
-      const number = Number(startValue);
-      if (!Number.isInteger(number) || number < 1 || number > words.length) {
-        onMessage(`请输入 1 到 ${words.length} 之间的序号`);
-        return;
-      }
-      nextIndex = number - 1;
-    }
-    if (startRule === "word") {
-      const query = startValue.trim().toLowerCase();
-      if (!query) {
-        onMessage("请输入要查找的英文单词");
-        return;
-      }
-      const exact = words.findIndex((word) => word.headword.toLowerCase() === query);
-      const prefix = words.findIndex((word) => word.headword.toLowerCase().startsWith(query));
-      const partial = words.findIndex((word) => word.headword.toLowerCase().includes(query));
-      nextIndex = exact >= 0 ? exact : prefix >= 0 ? prefix : partial;
-      if (nextIndex < 0) {
-        onMessage(`词库中没有找到“${startValue.trim()}”`);
-        return;
-      }
-    }
-    setMode("all");
-    await onSettings({ ...settings, overviewIndex: nextIndex });
-    onMessage(`已定位到第 ${Math.min(nextIndex + 1, words.length)} 个词`);
+  const openLetter = (letter: string) => {
+    if (!letterCounts.get(letter)) return;
+    setActiveLetter(letter);
+    setLetterIndex(0);
+    setMode("letter");
+    onMessage(`已打开 ${letter} 目录`);
   };
+  const nextLetter = activeLetter
+    ? ALPHABET.slice(ALPHABET.indexOf(activeLetter) + 1).find((letter) => (letterCounts.get(letter) ?? 0) > 0)
+    : undefined;
 
   useEffect(() => {
     if (!current || !settings.overviewAutoPlay) return;
@@ -479,23 +457,21 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
         <button className={mode === "flagged" ? "active" : ""} onClick={() => switchMode("flagged")}>只看标记 {flaggedWords.length}</button>
       </div>
 
-      <section className="overview-start-tools">
-        <label>开始方式<select value={startRule} onChange={(event) => { const rule = event.target.value as OverviewStartRule; setStartRule(rule); setStartValue(rule === "number" ? String(Math.min(settings.overviewIndex + 1, words.length)) : ""); }}><option value="resume">从上次位置继续</option><option value="first">从第一个词开始</option><option value="number">从指定序号开始</option><option value="word">从指定单词开始</option><option value="flagged">从标记词开始</option></select></label>
-        {startRule === "number" && <label>第<input type="number" min="1" max={words.length} value={startValue} onChange={(event) => setStartValue(event.target.value)} aria-label="开始序号" />个</label>}
-        {startRule === "word" && <label>单词<input type="search" value={startValue} onChange={(event) => setStartValue(event.target.value)} placeholder="例如 abnormal" aria-label="开始单词" /></label>}
-        <button onClick={applyStartRule}>{startRule === "resume" ? "继续" : "从这里开始"}</button>
+      <section className="alphabet-directory">
+        <div><strong>A–Z 单词目录</strong><span>点击首字母，从该目录的第一个词开始</span></div>
+        <div>{ALPHABET.map((letter) => { const count = letterCounts.get(letter) ?? 0; return <button key={letter} className={mode === "letter" && activeLetter === letter ? "active" : ""} disabled={!count} onClick={() => openLetter(letter)} aria-label={`${letter} 目录，${count} 个单词`}><strong>{letter}</strong><small>{count}</small></button>; })}</div>
       </section>
 
-      {reviewWords.length > 0 && <div className="progress-line"><span style={{ width: `${allFinished ? 100 : ((currentIndex + 1) / reviewWords.length) * 100}%` }} /></div>}
+      {reviewWords.length > 0 && <div className="progress-line"><span style={{ width: `${listFinished ? 100 : ((currentIndex + 1) / reviewWords.length) * 100}%` }} /></div>}
 
-      {allFinished ? (
+      {listFinished ? (
         <section className="overview-complete">
           <span>✓</span>
-          <p className="eyebrow">一轮完成</p>
-          <h2>你已经看完全部 {words.length} 个单词</h2>
-          <p>其中 {flaggedWords.length} 个标记为待再看。现在可以先复习标记词，或者进入筛词测验学习效果。</p>
-          <div className="two-actions"><button className="secondary-button" onClick={() => switchMode("flagged")} disabled={!flaggedWords.length}>复习标记词</button><button className="primary-button" onClick={() => onTab("screen")}>开始筛词测验</button></div>
-          <button className="text-button" onClick={() => onSettings({ ...settings, overviewIndex: 0 })}>从头再过一遍</button>
+          <p className="eyebrow">{mode === "letter" ? `${activeLetter} 目录完成` : "一轮完成"}</p>
+          <h2>{mode === "letter" ? `你已经看完 ${activeLetter} 目录的 ${reviewWords.length} 个单词` : `你已经看完全部 ${words.length} 个单词`}</h2>
+          <p>{mode === "letter" ? `目前总共已看 ${seenCount} / ${words.length}，可继续下一个字母目录。` : `其中 ${flaggedWords.length} 个标记为待再看。现在可以先复习标记词，或者进入筛词测验学习效果。`}</p>
+          {mode === "letter" ? <div className="two-actions"><button className="secondary-button" onClick={() => switchMode("all")}>查看全部词</button>{nextLetter ? <button className="primary-button" onClick={() => openLetter(nextLetter)}>进入 {nextLetter} 目录</button> : <button className="primary-button" onClick={() => onTab("screen")}>开始筛词测验</button>}</div> : <div className="two-actions"><button className="secondary-button" onClick={() => switchMode("flagged")} disabled={!flaggedWords.length}>复习标记词</button><button className="primary-button" onClick={() => onTab("screen")}>开始筛词测验</button></div>}
+          <button className="text-button" onClick={() => mode === "letter" ? setLetterIndex(0) : onSettings({ ...settings, overviewIndex: 0 })}>{mode === "letter" ? `重新浏览 ${activeLetter} 目录` : "从头再过一遍"}</button>
         </section>
       ) : current ? (
         <>
@@ -507,25 +483,21 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
             </button>
             <div className="overview-word-meta">{safePhonetic(current.rawPhonetic) && <span>[{safePhonetic(current.rawPhonetic)}]</span>}<span>{current.partOfSpeech || "词性待复核"}</span></div>
             <p className="overview-meaning">{current.meanings.join("；") || "中文释义待人工复核"}</p>
-            <p className="overview-position">第 {currentIndex + 1} / {reviewWords.length} 个 · 点击单词可再次朗读</p>
+            <p className="overview-position">{mode === "letter" ? `${activeLetter} 目录 · ` : ""}第 {currentIndex + 1} / {reviewWords.length} 个 · 点击单词可再次朗读</p>
           </section>
 
           <section className="overview-controls">
             <label><input type="checkbox" checked={settings.overviewAutoPlay} onChange={(event) => onSettings({ ...settings, overviewAutoPlay: event.target.checked, overviewContinuousPlay: event.target.checked ? settings.overviewContinuousPlay : false })} />自动朗读每个单词</label>
-            <label><input type="checkbox" checked={settings.overviewContinuousPlay} onChange={(event) => onSettings({ ...settings, overviewAutoPlay: event.target.checked ? true : settings.overviewAutoPlay, overviewContinuousPlay: event.target.checked })} />连续播放，读完自动下一个</label>
+            <label><kbd className="control-shortcut">P</kbd><input type="checkbox" checked={settings.overviewContinuousPlay} onChange={(event) => onSettings({ ...settings, overviewAutoPlay: event.target.checked ? true : settings.overviewAutoPlay, overviewContinuousPlay: event.target.checked })} />连续播放，读完自动下一个</label>
             {settings.overviewContinuousPlay && <label>停留<select value={settings.overviewPauseMs} onChange={(event) => onSettings({ ...settings, overviewPauseMs: Number(event.target.value) as 500 | 1500 | 3000 })}><option value="500">0.5 秒</option><option value="1500">1.5 秒</option><option value="3000">3 秒</option></select></label>}
             <label>发音<select value={settings.overviewAccent} onChange={(event) => { const accent = event.target.value as Accent; onSettings({ ...settings, overviewAccent: accent }); play(current, accent); }}><option value="uk">英音</option><option value="us">美音</option></select></label>
-            <button onClick={() => play()}>再读一次</button>
+            <button className="control-with-shortcut" onClick={() => play()}><kbd>Space</kbd><span>再读一次</span></button>
           </section>
 
           <div className="overview-actions">
-            <button className="secondary-button" onClick={() => move(-1)} disabled={mode === "all" && currentIndex === 0}>上一个</button>
-            <button className="overview-flag-button" onClick={() => markAndContinue(true)}>{mode === "flagged" ? "还是不懂，下一个" : "不懂，标记后继续"}</button>
-            <button className="primary-button" onClick={() => markAndContinue(false)}>{mode === "flagged" ? "现在懂了，移出标记" : "看过了，下一个"}</button>
-          </div>
-
-          <div className="overview-shortcuts" aria-label="键盘快捷键">
-            <strong>键盘快捷键</strong><span><kbd>→</kbd> / <kbd>Enter</kbd> / <kbd>1</kbd> 看过</span><span><kbd>M</kbd> / <kbd>2</kbd> 标记不懂</span><span><kbd>←</kbd> 上一个</span><span><kbd>Space</kbd> 重读</span><span><kbd>P</kbd> 开关连续播放</span>
+            <button className="secondary-button" onClick={() => move(-1)} disabled={mode !== "flagged" && currentIndex === 0}><kbd>←</kbd><span>上一个</span></button>
+            <button className="overview-flag-button" onClick={() => markAndContinue(true)}><kbd>M / 2</kbd><span>{mode === "flagged" ? "还是不懂，下一个" : "不懂，标记后继续"}</span></button>
+            <button className="primary-button" onClick={() => markAndContinue(false)}><kbd>→ / Enter / 1</kbd><span>{mode === "flagged" ? "现在懂了，移出标记" : "看过了，下一个"}</span></button>
           </div>
         </>
       ) : (

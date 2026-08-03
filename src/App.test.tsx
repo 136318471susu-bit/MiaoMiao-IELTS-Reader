@@ -20,14 +20,14 @@ describe("App word-bank controls", () => {
     expect(screen.getByLabelText("导入/更换词库")).toBeInTheDocument();
   });
 
-  it("jumps to a user-selected word-bank position", async () => {
+  it("opens a selected A-Z directory", async () => {
     render(<App />);
     const navigation = await screen.findByRole("navigation", { name: "主导航" });
     fireEvent.click(within(navigation).getByRole("button", { name: /过词/ }));
-    fireEvent.change(await screen.findByLabelText("开始方式"), { target: { value: "number" } });
-    fireEvent.change(screen.getByLabelText("开始序号"), { target: { value: "4" } });
-    fireEvent.click(screen.getByRole("button", { name: "从这里开始" }));
+    fireEvent.click(await screen.findByRole("button", { name: "D 目录，1 个单词" }));
     expect(await screen.findByRole("button", { name: "朗读 durable" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /M \/ 2.*标记/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /→ \/ Enter \/ 1.*下一个/ })).toBeInTheDocument();
   });
 
   it("marks an unknown word with the keyboard shortcut and advances", async () => {

@@ -98,11 +98,16 @@ select { min-height: 38px; border: 1px solid var(--line); border-radius: 10px; p
 .overview-mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 5px; border: 1px solid var(--line); border-radius: 15px; background: white; }
 .overview-mode-switch button { min-height: 42px; border: 0; border-radius: 11px; background: transparent; color: var(--muted); cursor: pointer; }
 .overview-mode-switch button.active { background: var(--blue-soft); color: var(--blue-dark); font-weight: 800; }
-.overview-start-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 15px; background: white; }
-.overview-start-tools label { display: flex; align-items: center; gap: 7px; color: #49677e; font-size: .82rem; }
-.overview-start-tools input { width: 150px; min-height: 38px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 10px; color: #29495f; }
-.overview-start-tools input[type="number"] { width: 92px; }
-.overview-start-tools > button { min-height: 40px; margin-left: auto; padding: 8px 14px; border: 0; border-radius: 11px; background: var(--blue); color: white; font-weight: 800; cursor: pointer; }
+.alphabet-directory { padding: 14px; border: 1px solid var(--line); border-radius: 18px; background: white; }
+.alphabet-directory > div:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.alphabet-directory > div:first-child span { color: var(--muted); font-size: .78rem; }
+.alphabet-directory > div:last-child { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 7px; }
+.alphabet-directory button { display: flex; min-width: 0; min-height: 48px; flex-direction: column; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 10px; background: #f8fbfd; color: #285e82; cursor: pointer; }
+.alphabet-directory button strong { font-size: 1rem; }
+.alphabet-directory button small { margin-top: 2px; color: var(--muted); font-size: .58rem; }
+.alphabet-directory button.active { border-color: #65afe1; background: var(--blue); color: white; box-shadow: 0 7px 16px rgba(35,136,216,.18); }
+.alphabet-directory button.active small { color: rgba(255,255,255,.82); }
+.alphabet-directory button:disabled { opacity: .35; cursor: not-allowed; }
 .overview-card { position: relative; display: flex; min-height: 330px; flex-direction: column; align-items: center; justify-content: center; padding: 42px 24px 30px; overflow: hidden; border: 1px solid #c9e2f3; border-radius: 28px; background: radial-gradient(circle at 50% 8%, #eef9ff 0, #fff 58%); box-shadow: var(--shadow); text-align: center; }
 .overview-card.is-flagged { border-color: #edc778; background: radial-gradient(circle at 50% 8%, #fff8e8 0, #fff 58%); }
 .overview-marked-pill { position: absolute; top: 18px; right: 18px; padding: 6px 10px; border-radius: 999px; background: #fff0cf; color: #82560b; font-size: .72rem; font-weight: 800; }
@@ -117,10 +122,9 @@ select { min-height: 38px; border: 1px solid var(--line); border-radius: 10px; p
 .overview-controls button { min-height: 38px; padding: 7px 11px; border: 1px solid #c7e2f4; border-radius: 10px; background: var(--blue-soft); color: var(--blue-dark); cursor: pointer; }
 .overview-controls > button { margin-left: auto; }
 .overview-actions { display: grid; grid-template-columns: .75fr 1.25fr 1.25fr; gap: 10px; }
+.overview-actions button, .control-with-shortcut { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; }
 .overview-flag-button { min-height: 48px; padding: 12px 14px; border: 1px solid #e8bd69; border-radius: 14px; background: #fff5df; color: #7f5508; font-weight: 800; cursor: pointer; }
-.overview-shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 14px; border-radius: 14px; background: #eaf4fb; color: #4d6a7f; font-size: .75rem; }
-.overview-shortcuts strong { color: #224f6e; }
-.overview-shortcuts kbd { display: inline-flex; min-width: 24px; min-height: 23px; align-items: center; justify-content: center; padding: 2px 6px; border: 1px solid #b7cedd; border-bottom-width: 2px; border-radius: 6px; background: white; color: #1d5277; font-family: inherit; font-weight: 800; }
+.overview-actions kbd, .control-with-shortcut kbd, .control-shortcut { display: inline-flex; min-width: 28px; min-height: 21px; align-items: center; justify-content: center; padding: 2px 7px; border: 1px solid rgba(35,79,110,.24); border-bottom-width: 2px; border-radius: 6px; background: rgba(255,255,255,.72); color: currentColor; font-family: inherit; font-size: .65rem; font-weight: 850; line-height: 1; }
 .overview-complete, .overview-empty { padding: 34px 24px; border: 1px solid var(--line); border-radius: 24px; background: white; box-shadow: var(--shadow); text-align: center; }
 .overview-complete > span, .overview-empty > span { display: grid; width: 54px; height: 54px; margin: 0 auto 16px; place-items: center; border-radius: 50%; background: #eaf8f0; color: #27835a; font-size: 1.5rem; font-weight: 900; }
 .overview-complete > p:not(.eyebrow), .overview-empty p { color: var(--muted); line-height: 1.65; }
@@ -238,10 +242,9 @@ select { min-height: 38px; border: 1px solid var(--line); border-radius: 10px; p
   .dictionary-header { align-items: flex-start; flex-wrap: wrap; }
   .dictionary-toolbar { width: 100%; justify-content: space-between; }
   .overview-card { min-height: 300px; padding-inline: 18px; }
-  .overview-start-tools { align-items: stretch; flex-direction: column; }
-  .overview-start-tools label { justify-content: space-between; }
-  .overview-start-tools input { flex: 1; width: auto; }
-  .overview-start-tools > button, .overview-controls > button { width: 100%; margin-left: 0; }
+  .alphabet-directory > div:first-child { align-items: flex-start; flex-direction: column; }
+  .alphabet-directory > div:last-child { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .overview-controls > button { width: 100%; margin-left: 0; }
   .overview-actions { grid-template-columns: 1fr 1fr; }
   .overview-actions > button:first-child { grid-column: 1 / -1; grid-row: 2; }
   .workflow-note { align-items: flex-start; flex-direction: column; }
