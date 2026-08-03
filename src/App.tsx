@@ -175,7 +175,7 @@ function App() {
             onArticles={setArticles}
           />
         )}
-        {tab === "words" && <DictionaryScreen words={words} records={records} settings={settings} onSettings={updateSettings} onOpenWord={openWord} />}
+        {tab === "words" && <DictionaryScreen words={words} records={records} settings={settings} onSettings={updateSettings} onOpenWord={openWord} onBankFile={handleBankFile} />}
         {tab === "progress" && (
           <ProgressScreen
             bank={bank}
@@ -373,9 +373,10 @@ function AuditModal({ word, allWords, onClose, onFail, onMessage }: { word: Word
   return <div className="overlay center"><section className="audit-modal" role="dialog" aria-modal="true"><span className="pill">熟词抽查 · 听音辨义</span><h2>你听到的是哪个意思？</h2><button className="audio-orb" onClick={() => { const error = speak(word.headword, "uk", 0.85); if (error) onMessage(error); }}>▶ 播放发音</button><div className="audit-options">{options.map((option) => <button key={option} onClick={() => answer(option)}>{option}</button>)}</div><button className="text-button" onClick={onClose}>稍后再答</button></section></div>;
 }
 
-function DictionaryScreen({ words, records, settings, onSettings, onOpenWord }: {
+function DictionaryScreen({ words, records, settings, onSettings, onOpenWord, onBankFile }: {
   words: WordEntry[]; records: Map<string, LearningRecord>; settings: AppSettings;
   onSettings: (settings: AppSettings) => Promise<void>; onOpenWord: (word: WordEntry) => void;
+  onBankFile: (file: File) => void;
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<LearningStatus | "all" | "wrong">("all");
@@ -390,7 +391,7 @@ function DictionaryScreen({ words, records, settings, onSettings, onOpenWord }: 
     return result.sort(settings.sort === "alphabetical" ? (a, b) => a.headword.localeCompare(b.headword) : (a, b) => a.displayOrder - b.displayOrder);
   }, [words, records, query, filter, settings.sort]);
 
-  return <div className="screen-stack"><section className="compact-header"><div><p className="eyebrow">我的词库</p><h1>{filtered.length} 个结果</h1></div><label>排序<select value={settings.sort} onChange={(event) => onSettings({ ...settings, sort: event.target.value as AppSettings["sort"] })}><option value="displayOrder">词表顺序</option><option value="alphabetical">字母顺序</option></select></label></section><input className="search-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索英文或中文释义" aria-label="搜索词库" /><div className="filter-chips"><button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>全部</button>{STATUS_OPTIONS.map((option) => <button key={option.id} className={filter === option.id ? "active" : ""} onClick={() => setFilter(option.id)}>{option.short}</button>)}<button className={filter === "wrong" ? "active" : ""} onClick={() => setFilter("wrong")}>近期错词</button></div><div className="dictionary-list">{filtered.slice(0, 250).map((word) => <button key={word.id} onClick={() => onOpenWord(word)}><div><strong>{word.headword}</strong><span>{word.partOfSpeech}</span></div><p>{word.meanings.join("；") || "释义待复核"}</p><small>{statusLabel(records.get(word.id)?.status)}</small></button>)}</div>{filtered.length > 250 && <p className="helper-text">结果较多，当前显示前 250 个；输入关键词可继续缩小范围。</p>}</div>;
+  return <div className="screen-stack"><section className="compact-header dictionary-header"><div><p className="eyebrow">我的词库</p><h1>{filtered.length} 个结果</h1></div><div className="dictionary-toolbar"><label className="dictionary-import">导入/更换词库<input type="file" accept="application/json,.json" aria-label="导入/更换词库" onChange={(event) => { const file = event.target.files?.[0]; if (file) onBankFile(file); event.target.value = ""; }} /></label><label>排序<select value={settings.sort} onChange={(event) => onSettings({ ...settings, sort: event.target.value as AppSettings["sort"] })}><option value="displayOrder">词表顺序</option><option value="alphabetical">字母顺序</option></select></label></div></section><input className="search-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索英文或中文释义" aria-label="搜索词库" /><div className="filter-chips"><button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>全部</button>{STATUS_OPTIONS.map((option) => <button key={option.id} className={filter === option.id ? "active" : ""} onClick={() => setFilter(option.id)}>{option.short}</button>)}<button className={filter === "wrong" ? "active" : ""} onClick={() => setFilter("wrong")}>近期错词</button></div><div className="dictionary-list">{filtered.slice(0, 250).map((word) => <button key={word.id} onClick={() => onOpenWord(word)}><div><strong>{word.headword}</strong><span>{word.partOfSpeech}</span></div><p>{word.meanings.join("；") || "释义待复核"}</p><small>{statusLabel(records.get(word.id)?.status)}</small></button>)}</div>{filtered.length > 250 && <p className="helper-text">结果较多，当前显示前 250 个；输入关键词可继续缩小范围。</p>}</div>;
 }
 
 function ListeningScreen({ words, records, articles, onOpenWord, onUpdate, onMessage, onArticles }: {

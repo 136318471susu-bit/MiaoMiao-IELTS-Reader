@@ -42,7 +42,7 @@ h2 { margin-bottom: 8px; font-size: 1.22rem; }
 .primary-button:disabled, .secondary-button:disabled { opacity: .45; cursor: not-allowed; }
 .full { width: 100%; margin-top: 10px; }
 .file-button { display: flex; align-items: center; justify-content: center; width: 100%; background: var(--blue); color: white; }
-.file-button input, .data-actions input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.file-button input, .data-actions input, .dictionary-import input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .inline-error { margin: 14px 0 0; color: #a23636; }
 .privacy-note { margin-top: 22px; padding: 16px 18px; border-radius: 16px; background: #edf7fd; color: #49677e; text-align: left; }
 .privacy-note p { margin: 5px 0 0; line-height: 1.55; font-size: .87rem; }
@@ -87,6 +87,8 @@ h2 { margin-bottom: 8px; font-size: 1.22rem; }
 .compact-header { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .compact-header h1 { margin: 0; }
 .compact-header label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .8rem; }
+.dictionary-toolbar { display: flex; align-items: center; gap: 10px; }
+.compact-header .dictionary-import { min-height: 40px; padding: 8px 12px; border: 1px solid #9ecded; border-radius: 11px; background: var(--blue-soft); color: var(--blue-dark); font-weight: 800; cursor: pointer; }
 select { min-height: 38px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 9px; background: white; color: #29495f; }
 .progress-line { height: 7px; overflow: hidden; border-radius: 999px; background: #dfeef7; }
 .progress-line span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #46acee, #1c7cc2); }
@@ -197,6 +199,8 @@ select { min-height: 38px; border: 1px solid var(--line); border-radius: 10px; p
   .word-grid { grid-template-columns: 1fr; }
   .dictionary-list > button { grid-template-columns: minmax(86px, .8fr) minmax(100px, 1.5fr); }
   .dictionary-list small { display: none; }
+  .dictionary-header { align-items: flex-start; flex-wrap: wrap; }
+  .dictionary-toolbar { width: 100%; justify-content: space-between; }
   .sentence-list > div > div { flex-wrap: wrap; }
   .sentence-list p { flex-basis: 100%; }
 }
