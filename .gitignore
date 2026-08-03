@@ -1,0 +1,36 @@
+# Dependencies and builds
+node_modules/
+.npm-cache/
+dist/
+coverage/
+.vite/
+__pycache__/
+*.py[cod]
+
+# Device-local and private learning data
+private-data/
+*.backup.json
+*.private.json
+*.progress.json
+*.learning.json
+
+# Source documents and extraction artefacts
+*.pdf
+extraction-report.md
+manual-review.json
+corrections.json
+tmp/
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+gemini_key.env
+*.key
+*.pem
+
+# Editors and operating-system files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

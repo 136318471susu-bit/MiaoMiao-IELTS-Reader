@@ -1,0 +1,98 @@
+export const WORD_BANK_SCHEMA = "1.0.0";
+export const BACKUP_SCHEMA = "1.0.0";
+
+export type LearningStatus = "known" | "fuzzy" | "unknown" | "listening";
+export type ReviewFeedback = "forgot" | "slow" | "instant";
+
+export interface WordEntry {
+  id: string;
+  headword: string;
+  originalHeadword: string;
+  partOfSpeech: string;
+  meanings: string[];
+  rawPhonetic: string;
+  derivedWords: string[];
+  synonyms: string[];
+  antonyms: string[];
+  similarWords: string[];
+  displayOrder: number;
+  needsReview: boolean;
+}
+
+export interface WordBank {
+  schemaVersion: string;
+  generatedAt: string;
+  sourceTitle: string;
+  wordCount: number;
+  words: WordEntry[];
+}
+
+export interface ReviewEvent {
+  at: string;
+  feedback: ReviewFeedback;
+  correct: boolean;
+  mode: "meaning" | "listening" | "context";
+}
+
+export interface LearningRecord {
+  wordId: string;
+  status?: LearningStatus;
+  initialStatus?: LearningStatus;
+  meaningRecognition: number;
+  listeningRecognition: number;
+  contextRecognition: number;
+  lastReviewedAt?: string;
+  nextReviewAt?: string;
+  correctCount: number;
+  incorrectCount: number;
+  consecutiveCorrect: number;
+  intervalDays: number;
+  longestIntervalDays: number;
+  listeningCorrectCount: number;
+  mastered: boolean;
+  recentlyWrong: boolean;
+  reviewHistory: ReviewEvent[];
+}
+
+export interface ReadingQuestion {
+  id: string;
+  type: "meaning" | "fill";
+  prompt: string;
+  options?: string[];
+  answer: string;
+  targetWord?: string;
+}
+
+export interface ReadingArticle {
+  id: string;
+  createdAt: string;
+  title: string;
+  body: string;
+  targetWords: string[];
+  translations: Array<{ english: string; chinese: string }>;
+  questions: ReadingQuestion[];
+}
+
+export interface AppSettings {
+  pageSize: 10 | 12 | 15;
+  screeningPage: number;
+  sort: "displayOrder" | "alphabetical";
+}
+
+export interface FullBackup {
+  schemaVersion: string;
+  exportedAt: string;
+  kind: "full";
+  wordBank: WordBank;
+  progress: LearningRecord[];
+  articles: ReadingArticle[];
+  settings: AppSettings;
+}
+
+export interface ProgressBackup {
+  schemaVersion: string;
+  exportedAt: string;
+  kind: "progress";
+  progress: LearningRecord[];
+  settings: AppSettings;
+}

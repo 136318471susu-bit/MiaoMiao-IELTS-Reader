@@ -1,0 +1,92 @@
+{
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2026-08-03T00:00:00+08:00",
+  "sourceTitle": "通用功能演示词库（不含私人 PDF 词表）",
+  "wordCount": 6,
+  "words": [
+    {
+      "id": "sample-anchor",
+      "headword": "anchor",
+      "originalHeadword": "anchor",
+      "partOfSpeech": "n. / v.",
+      "meanings": ["锚", "使固定"],
+      "rawPhonetic": "ˈæŋkə",
+      "derivedWords": [],
+      "synonyms": ["secure"],
+      "antonyms": [],
+      "similarWords": [],
+      "displayOrder": 0,
+      "needsReview": false
+    },
+    {
+      "id": "sample-brisk",
+      "headword": "brisk",
+      "originalHeadword": "brisk",
+      "partOfSpeech": "a.",
+      "meanings": ["轻快的", "兴旺的"],
+      "rawPhonetic": "brɪsk",
+      "derivedWords": ["briskly"],
+      "synonyms": ["lively"],
+      "antonyms": [],
+      "similarWords": [],
+      "displayOrder": 1,
+      "needsReview": false
+    },
+    {
+      "id": "sample-clarify",
+      "headword": "clarify",
+      "originalHeadword": "clarify",
+      "partOfSpeech": "vt.",
+      "meanings": ["澄清", "阐明"],
+      "rawPhonetic": "ˈklærɪfaɪ",
+      "derivedWords": ["clarification"],
+      "synonyms": ["explain"],
+      "antonyms": ["confuse"],
+      "similarWords": [],
+      "displayOrder": 2,
+      "needsReview": false
+    },
+    {
+      "id": "sample-durable",
+      "headword": "durable",
+      "originalHeadword": "durable",
+      "partOfSpeech": "a.",
+      "meanings": ["耐用的", "持久的"],
+      "rawPhonetic": "ˈdjʊərəbl",
+      "derivedWords": ["durability"],
+      "synonyms": ["lasting"],
+      "antonyms": ["fragile"],
+      "similarWords": [],
+      "displayOrder": 3,
+      "needsReview": false
+    },
+    {
+      "id": "sample-emerge",
+      "headword": "emerge",
+      "originalHeadword": "emerge",
+      "partOfSpeech": "vi.",
+      "meanings": ["出现", "显露"],
+      "rawPhonetic": "ɪˈmɜːdʒ",
+      "derivedWords": ["emergence"],
+      "synonyms": ["appear"],
+      "antonyms": ["disappear"],
+      "similarWords": [],
+      "displayOrder": 4,
+      "needsReview": false
+    },
+    {
+      "id": "sample-focus",
+      "headword": "focus",
+      "originalHeadword": "focus",
+      "partOfSpeech": "n. / v.",
+      "meanings": ["焦点", "集中"],
+      "rawPhonetic": "ˈfəʊkəs",
+      "derivedWords": ["focused"],
+      "synonyms": ["concentrate"],
+      "antonyms": ["distract"],
+      "similarWords": [],
+      "displayOrder": 5,
+      "needsReview": false
+    }
+  ]
+}
