@@ -66,6 +66,8 @@ function App() {
     overviewIndex: 0,
     overviewFlaggedIndex: 0,
     overviewAutoPlay: true,
+    overviewContinuousPlay: false,
+    overviewPauseMs: 1500,
     overviewAccent: "uk",
   });
   const [tab, setTab] = useState<Tab>("today");
@@ -325,6 +327,7 @@ function TodayScreen({ words, records, onTab, onUpdate, onOpenWord }: {
 }
 
 type OverviewMode = "all" | "flagged";
+type OverviewStartRule = "resume" | "first" | "number" | "word" | "flagged";
 
 function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab, onMessage }: {
   words: WordEntry[];
@@ -336,6 +339,9 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
   onMessage: (value: string) => void;
 }) {
   const [mode, setMode] = useState<OverviewMode>("all");
+  const [startRule, setStartRule] = useState<OverviewStartRule>("resume");
+  const [startValue, setStartValue] = useState(String(Math.min(settings.overviewIndex + 1, words.length)));
+  const continuousTimerRef = useRef<number | undefined>(undefined);
   const flaggedWords = useMemo(() => words.filter((word) => records.get(word.id)?.overviewFlagged), [words, records]);
   const reviewWords = mode === "all" ? words : flaggedWords;
   const storedIndex = mode === "all" ? settings.overviewIndex : settings.overviewFlaggedIndex;
@@ -346,19 +352,11 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
   const current = allFinished ? undefined : reviewWords[currentIndex];
   const seenCount = words.filter((word) => records.get(word.id)?.overviewSeenAt).length;
 
-  const play = (word = current, accent = settings.overviewAccent) => {
+  const play = (word = current, accent = settings.overviewAccent, onEnd?: () => void) => {
     if (!word) return;
-    const error = speak(word.headword, accent, 0.88);
+    const error = speak(word.headword, accent, 0.88, onEnd);
     if (error) onMessage(error);
   };
-
-  useEffect(() => {
-    if (!current || !settings.overviewAutoPlay) return;
-    play(current);
-    return () => {
-      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-    };
-  }, [current?.id, settings.overviewAutoPlay, settings.overviewAccent]);
 
   const saveIndex = async (next: number) => {
     await onSettings(mode === "all"
@@ -390,6 +388,85 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
     }
   };
 
+  const applyStartRule = async () => {
+    if (startRule === "flagged") {
+      if (!flaggedWords.length) {
+        onMessage("目前没有标记词");
+        return;
+      }
+      setMode("flagged");
+      await onSettings({ ...settings, overviewFlaggedIndex: 0 });
+      onMessage("已从第一个标记词开始");
+      return;
+    }
+
+    let nextIndex = settings.overviewIndex;
+    if (startRule === "first") nextIndex = 0;
+    if (startRule === "number") {
+      const number = Number(startValue);
+      if (!Number.isInteger(number) || number < 1 || number > words.length) {
+        onMessage(`请输入 1 到 ${words.length} 之间的序号`);
+        return;
+      }
+      nextIndex = number - 1;
+    }
+    if (startRule === "word") {
+      const query = startValue.trim().toLowerCase();
+      if (!query) {
+        onMessage("请输入要查找的英文单词");
+        return;
+      }
+      const exact = words.findIndex((word) => word.headword.toLowerCase() === query);
+      const prefix = words.findIndex((word) => word.headword.toLowerCase().startsWith(query));
+      const partial = words.findIndex((word) => word.headword.toLowerCase().includes(query));
+      nextIndex = exact >= 0 ? exact : prefix >= 0 ? prefix : partial;
+      if (nextIndex < 0) {
+        onMessage(`词库中没有找到“${startValue.trim()}”`);
+        return;
+      }
+    }
+    setMode("all");
+    await onSettings({ ...settings, overviewIndex: nextIndex });
+    onMessage(`已定位到第 ${Math.min(nextIndex + 1, words.length)} 个词`);
+  };
+
+  useEffect(() => {
+    if (!current || !settings.overviewAutoPlay) return;
+    let active = true;
+    play(current, settings.overviewAccent, () => {
+      if (!active || !settings.overviewContinuousPlay) return;
+      continuousTimerRef.current = window.setTimeout(() => {
+        const keepFlag = Boolean(records.get(current.id)?.overviewFlagged);
+        void markAndContinue(keepFlag);
+      }, settings.overviewPauseMs);
+    });
+    return () => {
+      active = false;
+      if (continuousTimerRef.current !== undefined) window.clearTimeout(continuousTimerRef.current);
+      continuousTimerRef.current = undefined;
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    };
+  }, [current?.id, mode, settings.overviewAutoPlay, settings.overviewContinuousPlay, settings.overviewPauseMs, settings.overviewAccent]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!current || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName) || target.isContentEditable)) return;
+      const key = event.key.toLowerCase();
+      if (event.key === "ArrowLeft") { event.preventDefault(); void move(-1); }
+      else if (event.key === "ArrowRight" || event.key === "Enter" || key === "1") { event.preventDefault(); void markAndContinue(false); }
+      else if (key === "m" || key === "2") { event.preventDefault(); void markAndContinue(true); }
+      else if (event.code === "Space") { event.preventDefault(); play(); }
+      else if (key === "p") {
+        event.preventDefault();
+        void onSettings({ ...settings, overviewAutoPlay: true, overviewContinuousPlay: !settings.overviewContinuousPlay });
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [current?.id, currentIndex, mode, reviewWords.length, settings]);
+
   return (
     <div className="screen-stack overview-screen">
       <section className="compact-header overview-header">
@@ -401,6 +478,13 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
         <button className={mode === "all" ? "active" : ""} onClick={() => switchMode("all")}>全部词 {words.length}</button>
         <button className={mode === "flagged" ? "active" : ""} onClick={() => switchMode("flagged")}>只看标记 {flaggedWords.length}</button>
       </div>
+
+      <section className="overview-start-tools">
+        <label>开始方式<select value={startRule} onChange={(event) => { const rule = event.target.value as OverviewStartRule; setStartRule(rule); setStartValue(rule === "number" ? String(Math.min(settings.overviewIndex + 1, words.length)) : ""); }}><option value="resume">从上次位置继续</option><option value="first">从第一个词开始</option><option value="number">从指定序号开始</option><option value="word">从指定单词开始</option><option value="flagged">从标记词开始</option></select></label>
+        {startRule === "number" && <label>第<input type="number" min="1" max={words.length} value={startValue} onChange={(event) => setStartValue(event.target.value)} aria-label="开始序号" />个</label>}
+        {startRule === "word" && <label>单词<input type="search" value={startValue} onChange={(event) => setStartValue(event.target.value)} placeholder="例如 abnormal" aria-label="开始单词" /></label>}
+        <button onClick={applyStartRule}>{startRule === "resume" ? "继续" : "从这里开始"}</button>
+      </section>
 
       {reviewWords.length > 0 && <div className="progress-line"><span style={{ width: `${allFinished ? 100 : ((currentIndex + 1) / reviewWords.length) * 100}%` }} /></div>}
 
@@ -427,7 +511,9 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
           </section>
 
           <section className="overview-controls">
-            <label><input type="checkbox" checked={settings.overviewAutoPlay} onChange={(event) => onSettings({ ...settings, overviewAutoPlay: event.target.checked })} />自动朗读每个单词</label>
+            <label><input type="checkbox" checked={settings.overviewAutoPlay} onChange={(event) => onSettings({ ...settings, overviewAutoPlay: event.target.checked, overviewContinuousPlay: event.target.checked ? settings.overviewContinuousPlay : false })} />自动朗读每个单词</label>
+            <label><input type="checkbox" checked={settings.overviewContinuousPlay} onChange={(event) => onSettings({ ...settings, overviewAutoPlay: event.target.checked ? true : settings.overviewAutoPlay, overviewContinuousPlay: event.target.checked })} />连续播放，读完自动下一个</label>
+            {settings.overviewContinuousPlay && <label>停留<select value={settings.overviewPauseMs} onChange={(event) => onSettings({ ...settings, overviewPauseMs: Number(event.target.value) as 500 | 1500 | 3000 })}><option value="500">0.5 秒</option><option value="1500">1.5 秒</option><option value="3000">3 秒</option></select></label>}
             <label>发音<select value={settings.overviewAccent} onChange={(event) => { const accent = event.target.value as Accent; onSettings({ ...settings, overviewAccent: accent }); play(current, accent); }}><option value="uk">英音</option><option value="us">美音</option></select></label>
             <button onClick={() => play()}>再读一次</button>
           </section>
@@ -436,6 +522,10 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
             <button className="secondary-button" onClick={() => move(-1)} disabled={mode === "all" && currentIndex === 0}>上一个</button>
             <button className="overview-flag-button" onClick={() => markAndContinue(true)}>{mode === "flagged" ? "还是不懂，下一个" : "不懂，标记后继续"}</button>
             <button className="primary-button" onClick={() => markAndContinue(false)}>{mode === "flagged" ? "现在懂了，移出标记" : "看过了，下一个"}</button>
+          </div>
+
+          <div className="overview-shortcuts" aria-label="键盘快捷键">
+            <strong>键盘快捷键</strong><span><kbd>→</kbd> / <kbd>Enter</kbd> / <kbd>1</kbd> 看过</span><span><kbd>M</kbd> / <kbd>2</kbd> 标记不懂</span><span><kbd>←</kbd> 上一个</span><span><kbd>Space</kbd> 重读</span><span><kbd>P</kbd> 开关连续播放</span>
           </div>
         </>
       ) : (

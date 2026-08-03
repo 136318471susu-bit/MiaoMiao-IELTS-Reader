@@ -82,6 +82,8 @@ export interface AppSettings {
   overviewIndex: number;
   overviewFlaggedIndex: number;
   overviewAutoPlay: boolean;
+  overviewContinuousPlay: boolean;
+  overviewPauseMs: 500 | 1500 | 3000;
   overviewAccent: "uk" | "us";
 }
 

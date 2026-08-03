@@ -6,7 +6,7 @@ export function findVoice(voices: SpeechSynthesisVoice[], accent: Accent): Speec
     ?? voices.find((voice) => voice.lang.toLowerCase().startsWith("en"));
 }
 
-export function speak(text: string, accent: Accent, rate = 1): string | undefined {
+export function speak(text: string, accent: Accent, rate = 1, onEnd?: () => void): string | undefined {
   if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return "当前浏览器不支持系统发音";
   const voice = findVoice(window.speechSynthesis.getVoices(), accent);
   window.speechSynthesis.cancel();
@@ -14,6 +14,7 @@ export function speak(text: string, accent: Accent, rate = 1): string | undefine
   if (voice) utterance.voice = voice;
   utterance.lang = voice?.lang ?? (accent === "uk" ? "en-GB" : "en-US");
   utterance.rate = rate;
+  if (onEnd) utterance.onend = onEnd;
   window.speechSynthesis.speak(utterance);
   return undefined;
 }

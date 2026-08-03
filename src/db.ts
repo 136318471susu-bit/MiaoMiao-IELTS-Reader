@@ -18,6 +18,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   overviewIndex: 0,
   overviewFlaggedIndex: 0,
   overviewAutoPlay: true,
+  overviewContinuousPlay: false,
+  overviewPauseMs: 1500,
   overviewAccent: "uk",
 };
 
