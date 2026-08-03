@@ -27,7 +27,8 @@ describe("App word-bank controls", () => {
     fireEvent.click(await screen.findByRole("button", { name: "D 目录，1 个单词" }));
     expect(await screen.findByRole("button", { name: "朗读 durable" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /M \/ 2.*标记/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /→ \/ Enter \/ 1.*下一个/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /P.*上一个/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /N.*下一个/ })).toBeInTheDocument();
   });
 
   it("marks an unknown word with the keyboard shortcut and advances", async () => {
@@ -38,5 +39,20 @@ describe("App word-bank controls", () => {
     fireEvent.keyDown(window, { key: "m" });
     expect(await screen.findByRole("button", { name: "朗读 brisk" })).toBeInTheDocument();
     expect(screen.getByText("1 个待再看")).toBeInTheDocument();
+  });
+
+  it("uses P and N for navigation and Space to pause or resume", async () => {
+    render(<App />);
+    const navigation = await screen.findByRole("navigation", { name: "主导航" });
+    fireEvent.click(within(navigation).getByRole("button", { name: /过词/ }));
+    expect(await screen.findByRole("button", { name: "朗读 anchor" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "n" });
+    expect(await screen.findByRole("button", { name: "朗读 brisk" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "p" });
+    expect(await screen.findByRole("button", { name: "朗读 anchor" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    expect(await screen.findByRole("button", { name: /Space.*继续播放/ })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    expect(await screen.findByRole("button", { name: /Space.*暂停播放/ })).toBeInTheDocument();
   });
 });

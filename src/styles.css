@@ -120,7 +120,8 @@ select { min-height: 38px; border: 1px solid var(--line); border-radius: 10px; p
 .overview-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 15px; background: white; }
 .overview-controls label { display: flex; align-items: center; gap: 7px; color: #49677e; font-size: .82rem; }
 .overview-controls button { min-height: 38px; padding: 7px 11px; border: 1px solid #c7e2f4; border-radius: 10px; background: var(--blue-soft); color: var(--blue-dark); cursor: pointer; }
-.overview-controls > button { margin-left: auto; }
+.overview-controls button:disabled { opacity: .45; cursor: not-allowed; }
+.overview-control-buttons { display: flex; gap: 8px; margin-left: auto; }
 .overview-actions { display: grid; grid-template-columns: .75fr 1.25fr 1.25fr; gap: 10px; }
 .overview-actions button, .control-with-shortcut { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; }
 .overview-flag-button { min-height: 48px; padding: 12px 14px; border: 1px solid #e8bd69; border-radius: 14px; background: #fff5df; color: #7f5508; font-weight: 800; cursor: pointer; }
@@ -244,7 +245,8 @@ select { min-height: 38px; border: 1px solid var(--line); border-radius: 10px; p
   .overview-card { min-height: 300px; padding-inline: 18px; }
   .alphabet-directory > div:first-child { align-items: flex-start; flex-direction: column; }
   .alphabet-directory > div:last-child { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  .overview-controls > button { width: 100%; margin-left: 0; }
+  .overview-control-buttons { width: 100%; margin-left: 0; }
+  .overview-control-buttons button { flex: 1; }
   .overview-actions { grid-template-columns: 1fr 1fr; }
   .overview-actions > button:first-child { grid-column: 1 / -1; grid-row: 2; }
   .workflow-note { align-items: flex-start; flex-direction: column; }

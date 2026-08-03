@@ -341,7 +341,11 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
   const [mode, setMode] = useState<OverviewMode>("all");
   const [activeLetter, setActiveLetter] = useState("");
   const [letterIndex, setLetterIndex] = useState(0);
+  const [playbackPaused, setPlaybackPaused] = useState(false);
+  const [playbackCycle, setPlaybackCycle] = useState(0);
   const continuousTimerRef = useRef<number | undefined>(undefined);
+  const playbackPausedRef = useRef(false);
+  const pendingAdvanceRef = useRef(false);
   const flaggedWords = useMemo(() => words.filter((word) => records.get(word.id)?.overviewFlagged), [words, records]);
   const letterCounts = useMemo(() => new Map(ALPHABET.map((letter) => [letter, words.filter((word) => word.headword.toUpperCase().startsWith(letter)).length])), [words]);
   const letterWords = useMemo(() => activeLetter ? words.filter((word) => word.headword.toUpperCase().startsWith(activeLetter)) : [], [words, activeLetter]);
@@ -408,23 +412,64 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
     ? ALPHABET.slice(ALPHABET.indexOf(activeLetter) + 1).find((letter) => (letterCounts.get(letter) ?? 0) > 0)
     : undefined;
 
+  const queueContinuousAdvance = () => {
+    if (!current || !settings.overviewContinuousPlay) return;
+    if (playbackPausedRef.current) {
+      pendingAdvanceRef.current = true;
+      return;
+    }
+    pendingAdvanceRef.current = false;
+    continuousTimerRef.current = window.setTimeout(() => {
+      continuousTimerRef.current = undefined;
+      if (playbackPausedRef.current) {
+        pendingAdvanceRef.current = true;
+        return;
+      }
+      const keepFlag = Boolean(records.get(current.id)?.overviewFlagged);
+      void markAndContinue(keepFlag);
+    }, settings.overviewPauseMs);
+  };
+
+  const togglePlaybackPause = () => {
+    if (!settings.overviewAutoPlay) {
+      onMessage("请先开启自动朗读");
+      return;
+    }
+    const nextPaused = !playbackPausedRef.current;
+    playbackPausedRef.current = nextPaused;
+    setPlaybackPaused(nextPaused);
+    const synthesis = "speechSynthesis" in window ? window.speechSynthesis : undefined;
+    if (nextPaused) {
+      if (continuousTimerRef.current !== undefined) {
+        window.clearTimeout(continuousTimerRef.current);
+        continuousTimerRef.current = undefined;
+        pendingAdvanceRef.current = true;
+      }
+      synthesis?.pause();
+      onMessage("播放已暂停");
+      return;
+    }
+    synthesis?.resume();
+    if (pendingAdvanceRef.current) queueContinuousAdvance();
+    else if (!synthesis?.speaking) setPlaybackCycle((value) => value + 1);
+    onMessage("继续播放");
+  };
+
   useEffect(() => {
-    if (!current || !settings.overviewAutoPlay) return;
+    if (!current || !settings.overviewAutoPlay || playbackPausedRef.current) return;
     let active = true;
     play(current, settings.overviewAccent, () => {
-      if (!active || !settings.overviewContinuousPlay) return;
-      continuousTimerRef.current = window.setTimeout(() => {
-        const keepFlag = Boolean(records.get(current.id)?.overviewFlagged);
-        void markAndContinue(keepFlag);
-      }, settings.overviewPauseMs);
+      if (!active) return;
+      queueContinuousAdvance();
     });
     return () => {
       active = false;
       if (continuousTimerRef.current !== undefined) window.clearTimeout(continuousTimerRef.current);
       continuousTimerRef.current = undefined;
+      pendingAdvanceRef.current = false;
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     };
-  }, [current?.id, mode, settings.overviewAutoPlay, settings.overviewContinuousPlay, settings.overviewPauseMs, settings.overviewAccent]);
+  }, [current?.id, mode, settings.overviewAutoPlay, settings.overviewContinuousPlay, settings.overviewPauseMs, settings.overviewAccent, playbackCycle]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -432,14 +477,10 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
       const target = event.target as HTMLElement | null;
       if (target && (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName) || target.isContentEditable)) return;
       const key = event.key.toLowerCase();
-      if (event.key === "ArrowLeft") { event.preventDefault(); void move(-1); }
-      else if (event.key === "ArrowRight" || event.key === "Enter" || key === "1") { event.preventDefault(); void markAndContinue(false); }
+      if (key === "p") { event.preventDefault(); void move(-1); }
+      else if (key === "n") { event.preventDefault(); void markAndContinue(false); }
       else if (key === "m" || key === "2") { event.preventDefault(); void markAndContinue(true); }
-      else if (event.code === "Space") { event.preventDefault(); play(); }
-      else if (key === "p") {
-        event.preventDefault();
-        void onSettings({ ...settings, overviewAutoPlay: true, overviewContinuousPlay: !settings.overviewContinuousPlay });
-      }
+      else if (event.code === "Space") { event.preventDefault(); togglePlaybackPause(); }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
@@ -488,16 +529,16 @@ function OverviewScreen({ words, records, settings, onSettings, onUpdate, onTab,
 
           <section className="overview-controls">
             <label><input type="checkbox" checked={settings.overviewAutoPlay} onChange={(event) => onSettings({ ...settings, overviewAutoPlay: event.target.checked, overviewContinuousPlay: event.target.checked ? settings.overviewContinuousPlay : false })} />自动朗读每个单词</label>
-            <label><kbd className="control-shortcut">P</kbd><input type="checkbox" checked={settings.overviewContinuousPlay} onChange={(event) => onSettings({ ...settings, overviewAutoPlay: event.target.checked ? true : settings.overviewAutoPlay, overviewContinuousPlay: event.target.checked })} />连续播放，读完自动下一个</label>
+            <label><input type="checkbox" checked={settings.overviewContinuousPlay} onChange={(event) => onSettings({ ...settings, overviewAutoPlay: event.target.checked ? true : settings.overviewAutoPlay, overviewContinuousPlay: event.target.checked })} />连续播放，读完自动下一个</label>
             {settings.overviewContinuousPlay && <label>停留<select value={settings.overviewPauseMs} onChange={(event) => onSettings({ ...settings, overviewPauseMs: Number(event.target.value) as 500 | 1500 | 3000 })}><option value="500">0.5 秒</option><option value="1500">1.5 秒</option><option value="3000">3 秒</option></select></label>}
             <label>发音<select value={settings.overviewAccent} onChange={(event) => { const accent = event.target.value as Accent; onSettings({ ...settings, overviewAccent: accent }); play(current, accent); }}><option value="uk">英音</option><option value="us">美音</option></select></label>
-            <button className="control-with-shortcut" onClick={() => play()}><kbd>Space</kbd><span>再读一次</span></button>
+            <div className="overview-control-buttons"><button className="control-with-shortcut" onClick={togglePlaybackPause} disabled={!settings.overviewAutoPlay}><kbd>Space</kbd><span>{playbackPaused ? "继续播放" : "暂停播放"}</span></button><button onClick={() => play()} disabled={playbackPaused}>再读一次</button></div>
           </section>
 
           <div className="overview-actions">
-            <button className="secondary-button" onClick={() => move(-1)} disabled={mode !== "flagged" && currentIndex === 0}><kbd>←</kbd><span>上一个</span></button>
+            <button className="secondary-button" onClick={() => move(-1)} disabled={mode !== "flagged" && currentIndex === 0}><kbd>P</kbd><span>上一个</span></button>
             <button className="overview-flag-button" onClick={() => markAndContinue(true)}><kbd>M / 2</kbd><span>{mode === "flagged" ? "还是不懂，下一个" : "不懂，标记后继续"}</span></button>
-            <button className="primary-button" onClick={() => markAndContinue(false)}><kbd>→ / Enter / 1</kbd><span>{mode === "flagged" ? "现在懂了，移出标记" : "看过了，下一个"}</span></button>
+            <button className="primary-button" onClick={() => markAndContinue(false)}><kbd>N</kbd><span>{mode === "flagged" ? "现在懂了，移出标记" : "看过了，下一个"}</span></button>
           </div>
         </>
       ) : (
