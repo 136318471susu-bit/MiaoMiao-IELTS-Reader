@@ -99,6 +99,13 @@ export async function saveRecords(records: LearningRecord[]): Promise<void> {
   await transactionDone(transaction);
 }
 
+export async function deleteRecord(wordId: string): Promise<void> {
+  const db = await openDb();
+  const transaction = db.transaction("progress", "readwrite");
+  transaction.objectStore("progress").delete(wordId);
+  await transactionDone(transaction);
+}
+
 export async function getArticles(): Promise<ReadingArticle[]> {
   const db = await openDb();
   const articles = await requestResult(db.transaction("articles").objectStore("articles").getAll()) as ReadingArticle[];

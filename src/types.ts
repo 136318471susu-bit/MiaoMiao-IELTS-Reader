@@ -17,6 +17,8 @@ export interface WordEntry {
   similarWords: string[];
   displayOrder: number;
   needsReview: boolean;
+  isCustom?: boolean;
+  createdAt?: string;
 }
 
 export interface WordBank {

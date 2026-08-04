@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent } from "react";
 import { buildReadingPrompt, parseArticleResult, splitHighlightedText } from "./ai";
 import {
   deleteArticle,
+  deleteRecord,
   downloadJson,
   getArticles,
   getProgress,
@@ -40,6 +41,12 @@ import type {
 } from "./types";
 
 type Tab = "today" | "overview" | "screen" | "listen" | "words" | "progress";
+interface CustomWordDraft {
+  headword: string;
+  meanings: string[];
+  partOfSpeech: string;
+  rawPhonetic: string;
+}
 const TABS: Array<{ id: Tab; label: string; icon: string }> = [
   { id: "today", label: "今日", icon: "⌂" },
   { id: "overview", label: "过词", icon: "▶" },
@@ -76,6 +83,7 @@ function App() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [auditWord, setAuditWord] = useState<WordEntry>();
+  const [customWordSeed, setCustomWordSeed] = useState<string | null>(null);
 
   const refresh = async () => {
     const [loadedBank, progress, loadedArticles, loadedSettings] = await Promise.all([
@@ -118,14 +126,25 @@ function App() {
 
   const handleBankFile = async (file: File) => {
     try {
-      const next = validateWordBank(await readJsonFile(file));
+      let next = validateWordBank(await readJsonFile(file));
+      const customWords = bank?.words.filter((word) => word.isCustom) ?? [];
+      if (customWords.length) {
+        const customHeadwords = new Set(customWords.map((word) => word.headword.toLowerCase()));
+        const importedWords = next.words.filter((word) => !customHeadwords.has(word.headword.toLowerCase()));
+        const startOrder = importedWords.reduce((maximum, word) => Math.max(maximum, word.displayOrder), -1) + 1;
+        const words = [
+          ...importedWords,
+          ...customWords.map((word, index) => ({ ...word, displayOrder: startOrder + index })),
+        ];
+        next = { ...next, wordCount: words.length, words };
+      }
       if (bank) {
-        if (!window.confirm(`已存在 ${bank.wordCount} 个词。要检查并准备替换词库吗？现有学习记录会保留。`)) return;
+        if (!window.confirm(`已存在 ${bank.wordCount} 个词。要检查并准备替换词库吗？现有学习记录和你手动添加的词都会保留。`)) return;
         if (!window.confirm(`再次确认：用 ${next.wordCount} 个词的新词库替换当前词库？`)) return;
       }
       await saveWordBank(next);
       await refresh();
-      setMessage(`导入成功：${next.wordCount} 个词，其中 ${next.words.filter((word) => word.needsReview).length} 个待复核`);
+      setMessage(`导入成功：${next.wordCount} 个词，其中 ${next.words.filter((word) => word.needsReview).length} 个待复核${customWords.length ? `；已保留 ${customWords.length} 个自定义词` : ""}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "词库导入失败，原数据未改变");
     }
@@ -148,6 +167,52 @@ function App() {
     const existing = records.get(word.id);
     if (!existing?.status) await updateRecord(revealMeaning(existing, word.id));
     setDetailWord(word);
+  };
+
+  const addCustomWord = async (draft: CustomWordDraft) => {
+    if (!bank) return;
+    const normalizedHeadword = draft.headword.trim().toLowerCase();
+    const duplicate = bank.words.find((word) => word.headword.toLowerCase() === normalizedHeadword);
+    if (duplicate) throw new Error(`“${normalizedHeadword}”已经在词库中`);
+    const id = `custom-${typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+    const entry: WordEntry = {
+      id,
+      headword: normalizedHeadword,
+      originalHeadword: draft.headword.trim(),
+      partOfSpeech: draft.partOfSpeech.trim(),
+      meanings: draft.meanings,
+      rawPhonetic: draft.rawPhonetic.trim(),
+      derivedWords: [],
+      synonyms: [],
+      antonyms: [],
+      similarWords: [],
+      displayOrder: bank.words.reduce((maximum, word) => Math.max(maximum, word.displayOrder), -1) + 1,
+      needsReview: false,
+      isCustom: true,
+      createdAt: new Date().toISOString(),
+    };
+    const nextBank = { ...bank, wordCount: bank.words.length + 1, words: [...bank.words, entry] };
+    await saveWordBank(nextBank);
+    setBank(nextBank);
+    await updateRecord(markOverviewWord(undefined, entry.id, true));
+    setCustomWordSeed(null);
+    setMessage(`已添加 ${entry.headword}，并放入“过词标记”`);
+  };
+
+  const deleteCustomWord = async (word: WordEntry) => {
+    if (!bank || !word.isCustom) return;
+    if (!window.confirm(`确定删除你添加的单词“${word.headword}”吗？对应学习记录也会删除。`)) return;
+    const words = bank.words.filter((item) => item.id !== word.id);
+    const nextBank = { ...bank, wordCount: words.length, words };
+    await Promise.all([saveWordBank(nextBank), deleteRecord(word.id)]);
+    setBank(nextBank);
+    setRecords((current) => {
+      const next = new Map(current);
+      next.delete(word.id);
+      return next;
+    });
+    setDetailWord(undefined);
+    setMessage(`已删除自定义单词 ${word.headword}`);
   };
 
   if (loading) return <div className="loading-screen"><span className="logo-mark">M</span><p>正在打开妙妙雅思听读器…</p></div>;
@@ -200,7 +265,7 @@ function App() {
             onArticles={setArticles}
           />
         )}
-        {tab === "words" && <DictionaryScreen words={words} records={records} settings={settings} onSettings={updateSettings} onOpenWord={openWord} onBankFile={handleBankFile} />}
+        {tab === "words" && <DictionaryScreen words={words} records={records} settings={settings} onSettings={updateSettings} onOpenWord={openWord} onBankFile={handleBankFile} onAddWord={setCustomWordSeed} />}
         {tab === "progress" && (
           <ProgressScreen
             bank={bank}
@@ -247,6 +312,7 @@ function App() {
           onClose={() => setDetailWord(undefined)}
           onStatus={(status) => updateRecord(markStatus(records.get(detailWord.id), detailWord.id, status))}
           onMessage={setMessage}
+          onDelete={detailWord.isCustom ? () => deleteCustomWord(detailWord) : undefined}
         />
       )}
       {auditWord && (
@@ -260,6 +326,13 @@ function App() {
             setMessage(`${auditWord.headword} 已调整为“看得懂但听不出”`);
           }}
           onMessage={setMessage}
+        />
+      )}
+      {customWordSeed !== null && (
+        <CustomWordModal
+          initialHeadword={customWordSeed}
+          onClose={() => setCustomWordSeed(null)}
+          onSave={addCustomWord}
         />
       )}
       {message && <div className="toast" role="status">{message}</div>}
@@ -602,10 +675,10 @@ function StatusButtons({ value, onChange, compact = false }: { value?: LearningS
   return <div className={`status-buttons ${compact ? "compact" : ""}`}>{STATUS_OPTIONS.map((option) => <button key={option.id} className={value === option.id ? `selected ${option.id}` : ""} onClick={(event) => click(event, option.id)}>{compact ? option.short : option.label}</button>)}</div>;
 }
 
-function WordDrawer({ word, record, onClose, onStatus, onMessage }: { word: WordEntry; record?: LearningRecord; onClose: () => void; onStatus: (status: LearningStatus) => void; onMessage: (value: string) => void }) {
+function WordDrawer({ word, record, onClose, onStatus, onMessage, onDelete }: { word: WordEntry; record?: LearningRecord; onClose: () => void; onStatus: (status: LearningStatus) => void; onMessage: (value: string) => void; onDelete?: () => void }) {
   const phonetic = safePhonetic(word.rawPhonetic);
   const play = (accent: Accent, rate: number) => { const error = speak(word.headword, accent, rate); onMessage(error ?? `${accent === "uk" ? "英音" : "美音"}播放中`); };
-  return <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><aside className="drawer" role="dialog" aria-modal="true" aria-label={`${word.headword} 详情`}><div className="drawer-handle" /><button className="close-button" onClick={onClose} aria-label="关闭">×</button><p className="eyebrow">单词详情</p><h2>{word.headword}</h2><div className="word-meta">{phonetic && <span>[{phonetic}]</span>}<span>{word.partOfSpeech || "词性待复核"}</span>{word.needsReview && <span className="review-flag">待人工复核</span>}</div><div className="meaning-box">{word.meanings.length ? word.meanings.join("；") : "中文释义待人工复核"}</div><div className="speech-grid"><button onClick={() => play("uk", 1)}>英音 · 正常</button><button onClick={() => play("uk", 0.72)}>英音 · 慢速</button><button onClick={() => play("us", 1)}>美音 · 正常</button><button onClick={() => play("us", 0.72)}>美音 · 慢速</button></div><RelationList title="派生词" items={word.derivedWords} /><RelationList title="同义词" items={word.synonyms} /><RelationList title="反义词" items={word.antonyms} /><RelationList title="形近词" items={word.similarWords} /><div className="drawer-status"><span>当前状态：{statusLabel(record?.status)}</span><StatusButtons value={record?.status} onChange={onStatus} /></div></aside></div>;
+  return <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><aside className="drawer" role="dialog" aria-modal="true" aria-label={`${word.headword} 详情`}><div className="drawer-handle" /><button className="close-button" onClick={onClose} aria-label="关闭">×</button><p className="eyebrow">单词详情</p><h2>{word.headword}</h2><div className="word-meta">{phonetic && <span>[{phonetic}]</span>}<span>{word.partOfSpeech || "词性待复核"}</span>{word.isCustom && <span className="custom-word-flag">自定义词</span>}{word.needsReview && <span className="review-flag">待人工复核</span>}</div><div className="meaning-box">{word.meanings.length ? word.meanings.join("；") : "中文释义待人工复核"}</div><div className="speech-grid"><button onClick={() => play("uk", 1)}>英音 · 正常</button><button onClick={() => play("uk", 0.72)}>英音 · 慢速</button><button onClick={() => play("us", 1)}>美音 · 正常</button><button onClick={() => play("us", 0.72)}>美音 · 慢速</button></div><RelationList title="派生词" items={word.derivedWords} /><RelationList title="同义词" items={word.synonyms} /><RelationList title="反义词" items={word.antonyms} /><RelationList title="形近词" items={word.similarWords} /><div className="drawer-status"><span>当前状态：{statusLabel(record?.status)}</span><StatusButtons value={record?.status} onChange={onStatus} /></div>{onDelete && <button className="danger-button custom-delete-button" onClick={onDelete}>删除这个自定义词</button>}</aside></div>;
 }
 
 function RelationList({ title, items }: { title: string; items: string[] }) {
@@ -625,26 +698,85 @@ function AuditModal({ word, allWords, onClose, onFail, onMessage }: { word: Word
   return <div className="overlay center"><section className="audit-modal" role="dialog" aria-modal="true"><span className="pill">熟词抽查 · 听音辨义</span><h2>你听到的是哪个意思？</h2><button className="audio-orb" onClick={() => { const error = speak(word.headword, "uk", 0.85); if (error) onMessage(error); }}>▶ 播放发音</button><div className="audit-options">{options.map((option) => <button key={option} onClick={() => answer(option)}>{option}</button>)}</div><button className="text-button" onClick={onClose}>稍后再答</button></section></div>;
 }
 
-function DictionaryScreen({ words, records, settings, onSettings, onOpenWord, onBankFile }: {
+function DictionaryScreen({ words, records, settings, onSettings, onOpenWord, onBankFile, onAddWord }: {
   words: WordEntry[]; records: Map<string, LearningRecord>; settings: AppSettings;
   onSettings: (settings: AppSettings) => Promise<void>; onOpenWord: (word: WordEntry) => void;
-  onBankFile: (file: File) => void;
+  onBankFile: (file: File) => void; onAddWord: (headword: string) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<LearningStatus | "all" | "wrong" | "overview">("all");
+  const [filter, setFilter] = useState<LearningStatus | "all" | "wrong" | "overview" | "custom">("all");
+  const normalizedQuery = query.trim().toLowerCase();
+  const hasExactMatch = !normalizedQuery || words.some((word) => word.headword.toLowerCase() === normalizedQuery);
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     const result = words.filter((word) => {
       const record = records.get(word.id);
       const matchesQuery = !normalized || word.headword.toLowerCase().includes(normalized) || word.meanings.some((meaning) => meaning.includes(query.trim()));
       const matchesFilter = filter === "all"
-        || (filter === "wrong" ? record?.recentlyWrong : filter === "overview" ? record?.overviewFlagged : record?.status === filter);
+        || (filter === "wrong" ? record?.recentlyWrong : filter === "overview" ? record?.overviewFlagged : filter === "custom" ? word.isCustom : record?.status === filter);
       return matchesQuery && matchesFilter;
     });
     return result.sort(settings.sort === "alphabetical" ? (a, b) => a.headword.localeCompare(b.headword) : (a, b) => a.displayOrder - b.displayOrder);
   }, [words, records, query, filter, settings.sort]);
 
-  return <div className="screen-stack"><section className="compact-header dictionary-header"><div><p className="eyebrow">我的词库</p><h1>{filtered.length} 个结果</h1></div><div className="dictionary-toolbar"><label className="dictionary-import">导入/更换词库<input type="file" accept="application/json,.json" aria-label="导入/更换词库" onChange={(event) => { const file = event.target.files?.[0]; if (file) onBankFile(file); event.target.value = ""; }} /></label><label>排序<select value={settings.sort} onChange={(event) => onSettings({ ...settings, sort: event.target.value as AppSettings["sort"] })}><option value="displayOrder">词表顺序</option><option value="alphabetical">字母顺序</option></select></label></div></section><input className="search-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索英文或中文释义" aria-label="搜索词库" /><div className="filter-chips"><button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>全部</button><button className={filter === "overview" ? "active" : ""} onClick={() => setFilter("overview")}>过词标记</button>{STATUS_OPTIONS.map((option) => <button key={option.id} className={filter === option.id ? "active" : ""} onClick={() => setFilter(option.id)}>{option.short}</button>)}<button className={filter === "wrong" ? "active" : ""} onClick={() => setFilter("wrong")}>近期错词</button></div><div className="dictionary-list">{filtered.slice(0, 250).map((word) => { const record = records.get(word.id); return <button key={word.id} onClick={() => onOpenWord(word)}><div><strong>{word.headword}</strong><span>{word.partOfSpeech}</span></div><p>{word.meanings.join("；") || "释义待复核"}</p><small>{record?.overviewFlagged ? `待再看${record.status ? ` · ${statusLabel(record.status)}` : ""}` : statusLabel(record?.status)}</small></button>; })}</div>{filtered.length > 250 && <p className="helper-text">结果较多，当前显示前 250 个；输入关键词可继续缩小范围。</p>}</div>;
+  return <div className="screen-stack">
+    <section className="compact-header dictionary-header">
+      <div><p className="eyebrow">我的词库</p><h1>{filtered.length} 个结果</h1></div>
+      <div className="dictionary-toolbar">
+        <button className="dictionary-add" onClick={() => onAddWord("")}>＋ 添加单词</button>
+        <label className="dictionary-import">导入/更换词库<input type="file" accept="application/json,.json" aria-label="导入/更换词库" onChange={(event) => { const file = event.target.files?.[0]; if (file) onBankFile(file); event.target.value = ""; }} /></label>
+        <label>排序<select value={settings.sort} onChange={(event) => onSettings({ ...settings, sort: event.target.value as AppSettings["sort"] })}><option value="displayOrder">词表顺序</option><option value="alphabetical">字母顺序</option></select></label>
+      </div>
+    </section>
+    <input className="search-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索英文或中文释义" aria-label="搜索词库" />
+    {!hasExactMatch && <button className="add-missing-word" onClick={() => onAddWord(query.trim())}><span>没有找到完整单词“{query.trim()}”</span><strong>添加到我的词库 →</strong></button>}
+    <div className="filter-chips"><button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>全部</button><button className={filter === "overview" ? "active" : ""} onClick={() => setFilter("overview")}>过词标记</button><button className={filter === "custom" ? "active" : ""} onClick={() => setFilter("custom")}>自定义</button>{STATUS_OPTIONS.map((option) => <button key={option.id} className={filter === option.id ? "active" : ""} onClick={() => setFilter(option.id)}>{option.short}</button>)}<button className={filter === "wrong" ? "active" : ""} onClick={() => setFilter("wrong")}>近期错词</button></div>
+    <div className="dictionary-list">{filtered.slice(0, 250).map((word) => { const record = records.get(word.id); return <button key={word.id} onClick={() => onOpenWord(word)}><div><strong>{word.headword}</strong><span>{word.partOfSpeech}{word.isCustom ? `${word.partOfSpeech ? " · " : ""}自定义` : ""}</span></div><p>{word.meanings.join("；") || "释义待复核"}</p><small>{record?.overviewFlagged ? `待再看${record.status ? ` · ${statusLabel(record.status)}` : ""}` : statusLabel(record?.status)}</small></button>; })}</div>
+    {filtered.length > 250 && <p className="helper-text">结果较多，当前显示前 250 个；输入关键词可继续缩小范围。</p>}
+  </div>;
+}
+
+function CustomWordModal({ initialHeadword, onClose, onSave }: { initialHeadword: string; onClose: () => void; onSave: (draft: CustomWordDraft) => Promise<void> }) {
+  const [headword, setHeadword] = useState(initialHeadword.toLowerCase());
+  const [meaningText, setMeaningText] = useState("");
+  const [partOfSpeech, setPartOfSpeech] = useState("");
+  const [rawPhonetic, setRawPhonetic] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const normalizedHeadword = headword.trim().toLowerCase();
+    const meanings = meaningText.split(/[；;，,\n]+/).map((value) => value.trim()).filter(Boolean);
+    if (!normalizedHeadword) return setError("请填写英文单词");
+    if (!/^[a-z][a-z' -]*$/i.test(normalizedHeadword)) return setError("英文单词只可包含字母、空格、连字符或撇号");
+    if (!meanings.length) return setError("请填写至少一个中文释义");
+    setSaving(true);
+    setError("");
+    try {
+      await onSave({ headword: normalizedHeadword, meanings, partOfSpeech, rawPhonetic });
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "添加失败，请重试");
+      setSaving(false);
+    }
+  };
+
+  return <div className="overlay center" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <section className="custom-word-modal" role="dialog" aria-modal="true" aria-label="添加自己的单词">
+      <button className="close-button" onClick={onClose} aria-label="关闭">×</button>
+      <p className="eyebrow">我的雅思词</p>
+      <h2>添加自己的单词</h2>
+      <p className="helper-text">新增后会自动放入“过词标记”，方便下次重点再看。</p>
+      <form onSubmit={submit}>
+        <label>英文单词 <span>必填</span><input autoFocus value={headword} onChange={(event) => setHeadword(event.target.value)} placeholder="例如 cue" aria-label="英文单词" /></label>
+        <label>中文释义 <span>必填</span><textarea value={meaningText} onChange={(event) => setMeaningText(event.target.value)} placeholder="多个释义可用分号分隔，例如：提示；暗示" aria-label="中文释义" rows={3} /></label>
+        <div className="custom-word-row"><label>词性 <span>可选</span><input value={partOfSpeech} onChange={(event) => setPartOfSpeech(event.target.value)} placeholder="例如 n. / v." aria-label="词性" /></label><label>音标 <span>可选</span><input value={rawPhonetic} onChange={(event) => setRawPhonetic(event.target.value)} placeholder="例如 kjuː" aria-label="音标" /></label></div>
+        {error && <p className="inline-error" role="alert">{error}</p>}
+        <p className="custom-word-privacy">只保存在当前设备；导出完整备份时会一起保存。</p>
+        <div className="custom-word-actions"><button type="button" className="secondary-button" onClick={onClose}>取消</button><button type="submit" className="primary-button" disabled={saving}>{saving ? "正在添加…" : "添加到词库"}</button></div>
+      </form>
+    </section>
+  </div>;
 }
 
 function ListeningScreen({ words, records, articles, onOpenWord, onUpdate, onMessage, onArticles }: {

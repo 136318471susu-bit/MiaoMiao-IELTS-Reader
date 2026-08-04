@@ -87,8 +87,9 @@ h2 { margin-bottom: 8px; font-size: 1.22rem; }
 .compact-header { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .compact-header h1 { margin: 0; }
 .compact-header label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .8rem; }
-.dictionary-toolbar { display: flex; align-items: center; gap: 10px; }
-.compact-header .dictionary-import { min-height: 40px; padding: 8px 12px; border: 1px solid #9ecded; border-radius: 11px; background: var(--blue-soft); color: var(--blue-dark); font-weight: 800; cursor: pointer; }
+.dictionary-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
+.compact-header .dictionary-import, .compact-header .dictionary-add { min-height: 40px; padding: 8px 12px; border: 1px solid #9ecded; border-radius: 11px; background: var(--blue-soft); color: var(--blue-dark); font-weight: 800; cursor: pointer; }
+.compact-header .dictionary-add { background: var(--blue); color: white; }
 select { min-height: 38px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 9px; background: white; color: #29495f; }
 .progress-line { height: 7px; overflow: hidden; border-radius: 999px; background: #dfeef7; }
 .progress-line span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #46acee, #1c7cc2); }
@@ -159,6 +160,7 @@ select { min-height: 38px; border: 1px solid var(--line); border-radius: 10px; p
 .close-button { position: absolute; top: 14px; right: 17px; width: 38px; height: 38px; border: 0; border-radius: 50%; background: #edf4f8; font-size: 1.5rem; cursor: pointer; }
 .word-meta { display: flex; flex-wrap: wrap; gap: 8px; color: var(--muted); }
 .review-flag { color: #91650c; }
+.custom-word-flag { padding: 2px 7px; border-radius: 999px; background: #e8f7ef; color: #24714a; font-size: .75rem; font-weight: 800; }
 .speech-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .speech-grid button, .reader-controls button { padding: 10px; border: 1px solid #c7e2f4; border-radius: 11px; background: var(--blue-soft); color: var(--blue-dark); cursor: pointer; }
 .relation-row { margin-top: 18px; }
@@ -171,9 +173,22 @@ select { min-height: 38px; border: 1px solid var(--line); border-radius: 10px; p
 .audit-modal h2 { margin-top: 12px; }
 .audit-options { display: grid; gap: 8px; }
 .audit-options button { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: white; cursor: pointer; }
+.custom-word-modal { position: relative; width: min(540px, 100%); max-height: calc(100vh - 36px); overflow-y: auto; padding: 28px 24px 24px; border-radius: 24px; background: white; box-shadow: 0 30px 70px rgba(27, 61, 83, .25); }
+.custom-word-modal h2 { margin-bottom: 6px; }
+.custom-word-modal form { display: grid; gap: 14px; margin-top: 20px; }
+.custom-word-modal form > label, .custom-word-row label { display: grid; gap: 6px; color: #29495f; font-weight: 750; }
+.custom-word-modal label > span { color: var(--muted); font-size: .7rem; font-weight: 500; }
+.custom-word-modal input, .custom-word-modal textarea { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; background: #fbfdff; color: #173b54; }
+.custom-word-modal textarea { resize: vertical; line-height: 1.5; }
+.custom-word-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.custom-word-privacy { margin: 0; color: var(--muted); font-size: .76rem; }
+.custom-word-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; }
+.custom-delete-button { width: 100%; padding: 10px; border-radius: 11px; background: #fff3f3; }
 
 .search-input, .word-adder input, .paste-area { width: 100%; border: 1px solid var(--line); border-radius: 14px; background: white; color: #173b54; }
 .search-input, .word-adder input { min-height: 48px; padding: 0 15px; }
+.add-missing-word { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 13px 15px; border: 1px dashed #79bce8; border-radius: 14px; background: #f1f9fe; color: #36586f; cursor: pointer; text-align: left; }
+.add-missing-word strong { flex: 0 0 auto; color: var(--blue-dark); }
 .paste-area { resize: vertical; padding: 13px; line-height: 1.5; }
 .filter-chips, .target-chips { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 3px; scrollbar-width: none; }
 .filter-chips button, .target-chips button { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 999px; padding: 8px 11px; background: white; font-size: .75rem; cursor: pointer; }
@@ -241,7 +256,10 @@ select { min-height: 38px; border: 1px solid var(--line); border-radius: 10px; p
   .dictionary-list > button { grid-template-columns: minmax(86px, .8fr) minmax(100px, 1.5fr); }
   .dictionary-list small { display: none; }
   .dictionary-header { align-items: flex-start; flex-wrap: wrap; }
-  .dictionary-toolbar { width: 100%; justify-content: space-between; }
+  .dictionary-toolbar { width: 100%; justify-content: flex-start; }
+  .dictionary-toolbar > label:last-child { margin-left: auto; }
+  .add-missing-word { align-items: flex-start; flex-direction: column; }
+  .custom-word-row { grid-template-columns: 1fr; }
   .overview-card { min-height: 300px; padding-inline: 18px; }
   .alphabet-directory > div:first-child { align-items: flex-start; flex-direction: column; }
   .alphabet-directory > div:last-child { grid-template-columns: repeat(7, minmax(0, 1fr)); }

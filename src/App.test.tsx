@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import sample from "../public/sample-word-bank.json";
 import App from "./App";
-import { resetAllData, saveWordBank } from "./db";
+import { getProgress, getWordBank, resetAllData, saveWordBank } from "./db";
 import { validateWordBank } from "./validation";
 
 describe("App word-bank controls", () => {
@@ -54,5 +54,28 @@ describe("App word-bank controls", () => {
     expect(await screen.findByRole("button", { name: /Space.*继续播放/ })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: " ", code: "Space" });
     expect(await screen.findByRole("button", { name: /Space.*暂停播放/ })).toBeInTheDocument();
+  });
+
+  it("adds a searched custom word and puts it in the overview list", async () => {
+    render(<App />);
+    const navigation = await screen.findByRole("navigation", { name: "主导航" });
+    fireEvent.click(within(navigation).getByRole("button", { name: /词库/ }));
+    fireEvent.change(await screen.findByLabelText("搜索词库"), { target: { value: "cue" } });
+    fireEvent.click(await screen.findByRole("button", { name: /添加到我的词库/ }));
+    expect(await screen.findByRole("dialog", { name: "添加自己的单词" })).toBeInTheDocument();
+    expect(screen.getByLabelText("英文单词")).toHaveValue("cue");
+    fireEvent.change(screen.getByLabelText("中文释义"), { target: { value: "提示；暗示" } });
+    fireEvent.change(screen.getByLabelText("词性"), { target: { value: "n. / v." } });
+    fireEvent.click(screen.getByRole("button", { name: "添加到词库" }));
+
+    expect(await screen.findByRole("button", { name: /cue.*自定义/ })).toBeInTheDocument();
+    const bank = await getWordBank();
+    const custom = bank?.words.find((word) => word.headword === "cue");
+    expect(custom?.isCustom).toBe(true);
+    expect(custom?.meanings).toEqual(["提示", "暗示"]);
+    const progress = await getProgress();
+    const record = progress.find((item) => item.wordId === custom?.id);
+    expect(record?.overviewFlagged).toBe(true);
+    expect(record?.status).toBeUndefined();
   });
 });

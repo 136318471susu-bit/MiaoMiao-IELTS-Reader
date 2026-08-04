@@ -28,7 +28,9 @@ export function isWordEntry(value: unknown): value is WordEntry {
     isStringArray(item.antonyms) &&
     isStringArray(item.similarWords) &&
     Number.isInteger(item.displayOrder) &&
-    typeof item.needsReview === "boolean"
+    typeof item.needsReview === "boolean" &&
+    (item.isCustom === undefined || typeof item.isCustom === "boolean") &&
+    (item.createdAt === undefined || typeof item.createdAt === "string")
   );
 }
 
