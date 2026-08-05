@@ -1,5 +1,6 @@
 export const WORD_BANK_SCHEMA = "1.0.0";
 export const BACKUP_SCHEMA = "1.0.0";
+export const DRIVE_SYNC_SCHEMA = "1.0.0";
 
 export type LearningStatus = "known" | "fuzzy" | "unknown" | "listening";
 export type ReviewFeedback = "forgot" | "slow" | "instant";
@@ -19,6 +20,7 @@ export interface WordEntry {
   needsReview: boolean;
   isCustom?: boolean;
   createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface WordBank {
@@ -56,6 +58,7 @@ export interface LearningRecord {
   mastered: boolean;
   recentlyWrong: boolean;
   reviewHistory: ReviewEvent[];
+  updatedAt?: string;
 }
 
 export interface ReadingQuestion {
@@ -70,6 +73,7 @@ export interface ReadingQuestion {
 export interface ReadingArticle {
   id: string;
   createdAt: string;
+  updatedAt?: string;
   title: string;
   body: string;
   targetWords: string[];
@@ -105,4 +109,25 @@ export interface ProgressBackup {
   kind: "progress";
   progress: LearningRecord[];
   settings: AppSettings;
+}
+
+export interface SyncMetadata {
+  deviceId: string;
+  wordBankUpdatedAt?: string;
+  settingsUpdatedAt?: string;
+  deletedRecordIds: Record<string, string>;
+  deletedArticleIds: Record<string, string>;
+  deletedCustomWordIds: Record<string, string>;
+  lastSyncedAt?: string;
+}
+
+export interface DriveSyncSnapshot {
+  schemaVersion: string;
+  kind: "drive-sync";
+  updatedAt: string;
+  wordBank?: WordBank;
+  progress: LearningRecord[];
+  articles: ReadingArticle[];
+  settings?: AppSettings;
+  metadata: SyncMetadata;
 }

@@ -9,6 +9,8 @@ import {
   getProgress,
   getSettings,
   getWordBank,
+  getSyncMetadata,
+  markCustomWordDeleted,
   makeFullBackup,
   makeProgressBackup,
   resetAllData,
@@ -18,6 +20,7 @@ import {
   saveSettings,
   saveWordBank,
 } from "./db";
+import { requestGoogleDriveToken, syncWithGoogleDrive } from "./sync";
 import {
   completeScreeningPage,
   dueNow,
@@ -85,15 +88,22 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [auditWord, setAuditWord] = useState<WordEntry>();
   const [customWordSeed, setCustomWordSeed] = useState<string | null>(null);
+  const [driveConnected, setDriveConnected] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>();
+  const driveTokenRef = useRef<string | undefined>(undefined);
+  const syncingRef = useRef(false);
+  const syncTimerRef = useRef<number | undefined>(undefined);
 
   const refresh = async () => {
-    const [loadedBank, progress, loadedArticles, loadedSettings] = await Promise.all([
-      getWordBank(), getProgress(), getArticles(), getSettings(),
+    const [loadedBank, progress, loadedArticles, loadedSettings, syncMetadata] = await Promise.all([
+      getWordBank(), getProgress(), getArticles(), getSettings(), getSyncMetadata(),
     ]);
     setBank(loadedBank);
     setRecords(new Map(progress.map((record) => [record.wordId, record])));
     setArticles(loadedArticles);
     setSettingsState(loadedSettings);
+    setLastSyncedAt(syncMetadata.lastSyncedAt);
   };
 
   useEffect(() => {
@@ -106,14 +116,68 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [message]);
 
+  useEffect(() => () => {
+    if (syncTimerRef.current !== undefined) window.clearTimeout(syncTimerRef.current);
+  }, []);
+
+  const syncCurrentDevice = async (announce = false) => {
+    const token = driveTokenRef.current;
+    if (!token || syncingRef.current) return;
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      const result = await syncWithGoogleDrive(token);
+      await refresh();
+      setLastSyncedAt(result.lastSyncedAt);
+      if (announce) setMessage(result.createdCloudFile ? "已连接 Google Drive，并创建了你的同步副本" : "Google Drive 同步完成，已合并另一台设备的最新记录");
+    } catch (error) {
+      if (announce) setMessage(error instanceof Error ? error.message : "Google Drive 同步失败，请稍后重试");
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+    }
+  };
+
+  const queueDriveSync = () => {
+    if (!driveTokenRef.current) return;
+    if (syncTimerRef.current !== undefined) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = undefined;
+      void syncCurrentDevice(false);
+    }, 2800);
+  };
+
+  const connectGoogleDrive = async () => {
+    try {
+      setSyncing(true);
+      driveTokenRef.current = await requestGoogleDriveToken();
+      setDriveConnected(true);
+      setSyncing(false);
+      await syncCurrentDevice(true);
+    } catch (error) {
+      setSyncing(false);
+      setMessage(error instanceof Error ? error.message : "Google Drive 授权未完成");
+    }
+  };
+
+  const disconnectGoogleDrive = () => {
+    driveTokenRef.current = undefined;
+    if (syncTimerRef.current !== undefined) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = undefined;
+    setDriveConnected(false);
+    setMessage("已断开本次 Google Drive 连接；你的本机数据仍然保留");
+  };
+
   const updateSettings = async (next: AppSettings) => {
     setSettingsState(next);
     await saveSettings(next);
+    queueDriveSync();
   };
 
   const updateRecord = async (record: LearningRecord) => {
     setRecords((current) => new Map(current).set(record.wordId, record));
     await saveRecords([record]);
+    queueDriveSync();
   };
 
   const updateManyRecords = async (items: LearningRecord[]) => {
@@ -123,6 +187,7 @@ function App() {
       return next;
     });
     await saveRecords(items);
+    queueDriveSync();
   };
 
   const handleBankFile = async (file: File) => {
@@ -145,6 +210,7 @@ function App() {
       }
       await saveWordBank(next);
       await refresh();
+      queueDriveSync();
       setMessage(`导入成功：${next.wordCount} 个词，其中 ${next.words.filter((word) => word.needsReview).length} 个待复核${customWords.length ? `；已保留 ${customWords.length} 个自定义词` : ""}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "词库导入失败，原数据未改变");
@@ -158,6 +224,7 @@ function App() {
       const sample = validateWordBank(await response.json());
       await saveWordBank(sample);
       await refresh();
+      queueDriveSync();
       setMessage("示例词库已导入，可以体验全部功能");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "示例词库加载失败");
@@ -196,6 +263,7 @@ function App() {
     await saveWordBank(nextBank);
     setBank(nextBank);
     await updateRecord(markOverviewWord(undefined, entry.id, true));
+    queueDriveSync();
     setCustomWordSeed(null);
     setMessage(`已添加 ${entry.headword}，并放入“过词标记”`);
   };
@@ -205,7 +273,9 @@ function App() {
     if (!window.confirm(`确定删除你添加的单词“${word.headword}”吗？对应学习记录也会删除。`)) return;
     const words = bank.words.filter((item) => item.id !== word.id);
     const nextBank = { ...bank, wordCount: words.length, words };
-    await Promise.all([saveWordBank(nextBank), deleteRecord(word.id)]);
+    await deleteRecord(word.id);
+    await markCustomWordDeleted(word.id);
+    await saveWordBank(nextBank);
     setBank(nextBank);
     setRecords((current) => {
       const next = new Map(current);
@@ -213,11 +283,12 @@ function App() {
       return next;
     });
     setDetailWord(undefined);
+    queueDriveSync();
     setMessage(`已删除自定义单词 ${word.headword}`);
   };
 
   if (loading) return <div className="loading-screen"><span className="logo-mark">M</span><p>正在打开妙妙雅思听读器…</p></div>;
-  if (!bank) return <ImportScreen onFile={handleBankFile} onSample={loadSample} message={message} />;
+  if (!bank) return <ImportScreen onFile={handleBankFile} onSample={loadSample} onConnectDrive={connectGoogleDrive} connecting={syncing} message={message} />;
 
   const words = bank.words;
   const screened = [...records.values()].filter((record) => record.status).length;
@@ -226,7 +297,7 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand"><span className="logo-mark small">M</span><div><strong>妙妙雅思听读器</strong><small>{screened}/{words.length} 已筛</small></div></div>
-        <span className="local-badge">仅存本机</span>
+        <span className="local-badge">{driveConnected ? "Google Drive 已连接" : "数据保存在本机"}</span>
       </header>
 
       <main className="main-content">
@@ -263,7 +334,7 @@ function App() {
             onOpenWord={openWord}
             onUpdate={updateRecord}
             onMessage={setMessage}
-            onArticles={setArticles}
+            onArticles={(next) => { setArticles(next); queueDriveSync(); }}
           />
         )}
         {tab === "words" && <DictionaryScreen words={words} records={records} settings={settings} onSettings={updateSettings} onOpenWord={openWord} onBankFile={handleBankFile} onAddWord={setCustomWordSeed} />}
@@ -273,6 +344,12 @@ function App() {
             records={records}
             articles={articles}
             settings={settings}
+            driveConnected={driveConnected}
+            syncing={syncing}
+            lastSyncedAt={lastSyncedAt}
+            onConnectDrive={connectGoogleDrive}
+            onSyncNow={() => syncCurrentDevice(true)}
+            onDisconnectDrive={disconnectGoogleDrive}
             onBankFile={handleBankFile}
             onRestore={async (file) => {
               try {
@@ -281,6 +358,7 @@ function App() {
                 if (!window.confirm("再次确认恢复这个备份？验证失败时原数据不会改变。")) return;
                 await restoreBackup(backup);
                 await refresh();
+                queueDriveSync();
                 setMessage("备份恢复成功");
               } catch (error) {
                 setMessage(error instanceof Error ? error.message : "恢复失败，原数据未改变");
@@ -290,6 +368,7 @@ function App() {
               if (!window.confirm("重置会清除当前浏览器里的词库、学习记录和短文。是否继续？")) return;
               if (!window.confirm("这是最后一次确认：确定清除本机数据？建议先导出完整备份。")) return;
               await resetAllData();
+              disconnectGoogleDrive();
               setBank(undefined);
               setRecords(new Map());
             }}
@@ -341,7 +420,9 @@ function App() {
   );
 }
 
-function ImportScreen({ onFile, onSample, message }: { onFile: (file: File) => void; onSample: () => void; message: string }) {
+function ImportScreen({ onFile, onSample, onConnectDrive, connecting, message }: {
+  onFile: (file: File) => void; onSample: () => void; onConnectDrive: () => void; connecting: boolean; message: string;
+}) {
   return (
     <main className="import-page">
       <section className="import-card">
@@ -351,9 +432,10 @@ function ImportScreen({ onFile, onSample, message }: { onFile: (file: File) => v
         <p className="lead">快速浏览整份词表，跳过熟词，把模糊、陌生和“看得懂但听不出”的词留给复习。</p>
         <div className="empty-state"><strong>尚未导入私人词库</strong><span>选择电脑或手机文件中的 JSON，验证通过后只会写入当前浏览器。</span></div>
         <label className="primary-button file-button">选择私人词库 JSON<input type="file" accept="application/json,.json" onChange={(event) => event.target.files?.[0] && onFile(event.target.files[0])} /></label>
+        <button className="drive-connect-button" onClick={onConnectDrive} disabled={connecting}>{connecting ? "正在连接 Google Drive…" : "从 Google Drive 恢复我的词库"}</button>
         <button className="secondary-button full" onClick={onSample}>先用 6 个通用测试词体验</button>
         {message && <p className="inline-error" role="alert">{message}</p>}
-        <div className="privacy-note"><strong>你的数据不会自动同步</strong><p>手机和电脑各自保存进度。清除浏览器数据可能导致记录丢失，请定期导出备份并妥善保存。</p></div>
+        <div className="privacy-note"><strong>可选择 Google Drive 同步</strong><p>连接同一个 Google 账号后，可以恢复词库并合并学习记录；未连接时，数据只保存在本机。</p></div>
       </section>
     </main>
   );
@@ -896,7 +978,46 @@ function ArticleReader({ article, words, records, showTranslations, onToggleTran
   return <section className="article-reader"><p className="eyebrow">已导入短文</p><h2>{article.title}</h2><div className="reader-controls"><button onClick={() => play(article.body)}>▶ 全文正常</button><button onClick={() => play(article.body, 0.72)}>▶ 全文慢速</button></div><div className="article-body">{highlighted.map((part, index) => part.target ? <button key={`${part.text}-${index}`} className="highlight-word" onClick={() => { const word = words.find((item) => item.headword.toLowerCase() === part.target?.toLowerCase()); if (word) onOpenWord(word); }}>{part.text}</button> : <span key={index}>{part.text}</span>)}</div>{article.translations.length > 0 && <div className="sentence-list">{article.translations.map((row, index) => <div key={`${row.english}-${index}`}><div><p>{row.english}</p><button onClick={() => play(row.english, 0.8)}>朗读</button><button onClick={() => onToggleTranslation(index)}>{showTranslations.has(index) ? "隐藏翻译" : "查看翻译"}</button></div>{showTranslations.has(index) && <p className="translation">{row.chinese}</p>}</div>)}</div>}{article.questions.length > 0 && <div className="quiz"><h3>短文检测</h3>{article.questions.map((question, index) => <div className="quiz-item" key={question.id}><strong>{index + 1}. {question.prompt}</strong><div>{question.options?.map((option) => <button key={option} className={answers[question.id] === option ? (option === question.answer ? "correct" : "wrong") : ""} onClick={() => checkAnswer(question.id, option)}>{option}</button>)}</div>{answers[question.id] && <small>{answers[question.id] === question.answer ? "回答正确" : `正确答案：${question.answer}，相关词已加入近期复习`}</small>}</div>)}</div>}</section>;
 }
 
-function ProgressScreen({ bank, records, articles, settings, onBankFile, onRestore, onReset, onMessage }: {
+function ProgressScreen({ bank, records, articles, settings, driveConnected, syncing, lastSyncedAt, onConnectDrive, onSyncNow, onDisconnectDrive, onBankFile, onRestore, onReset, onMessage }: {
+  bank: WordBank; records: Map<string, LearningRecord>; articles: ReadingArticle[]; settings: AppSettings;
+  driveConnected: boolean; syncing: boolean; lastSyncedAt?: string; onConnectDrive: () => void; onSyncNow: () => void; onDisconnectDrive: () => void;
+  onBankFile: (file: File) => void; onRestore: (file: File) => void; onReset: () => void; onMessage: (value: string) => void;
+}) {
+  return <>
+    <DriveSyncPanel
+      connected={driveConnected}
+      syncing={syncing}
+      lastSyncedAt={lastSyncedAt}
+      onConnect={onConnectDrive}
+      onSync={onSyncNow}
+      onDisconnect={onDisconnectDrive}
+    />
+    <ProgressContent bank={bank} records={records} articles={articles} settings={settings} onBankFile={onBankFile} onRestore={onRestore} onReset={onReset} onMessage={onMessage} />
+  </>;
+}
+
+function DriveSyncPanel({ connected, syncing, lastSyncedAt, onConnect, onSync, onDisconnect }: {
+  connected: boolean; syncing: boolean; lastSyncedAt?: string; onConnect: () => void; onSync: () => void; onDisconnect: () => void;
+}) {
+  const lastSyncLabel = lastSyncedAt ? new Date(lastSyncedAt).toLocaleString("zh-CN", { hour12: false }) : "尚未同步";
+  return <section className="drive-sync-panel">
+    <div>
+      <p className="eyebrow">跨设备同步</p>
+      <h2>Google Drive 同步</h2>
+      <p>{connected ? "已连接：本次使用会在保存学习记录后自动同步。" : "连接同一个 Google 账号，即可在 Windows 与 Mac 合并词库、自己添加的单词和学习记录。"}</p>
+      <small>上次同步：{lastSyncLabel}</small>
+    </div>
+    <div className="drive-sync-actions">
+      {!connected ? <button className="primary-button" onClick={onConnect} disabled={syncing}>{syncing ? "正在连接…" : "连接 Google Drive"}</button> : <>
+        <button className="primary-button" onClick={onSync} disabled={syncing}>{syncing ? "正在同步…" : "立即同步"}</button>
+        <button className="text-button" onClick={onDisconnect} disabled={syncing}>断开本次连接</button>
+      </>}
+    </div>
+    <p className="drive-sync-privacy">同步文件存放在 Google Drive 的应用专属隐藏区域；本应用只能访问自己的同步文件，无法查看你的其他云端文件。</p>
+  </section>;
+}
+
+function ProgressContent({ bank, records, articles, settings, onBankFile, onRestore, onReset, onMessage }: {
   bank: WordBank; records: Map<string, LearningRecord>; articles: ReadingArticle[]; settings: AppSettings;
   onBankFile: (file: File) => void; onRestore: (file: File) => void; onReset: () => void; onMessage: (value: string) => void;
 }) {
