@@ -2,10 +2,14 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import sample from "../public/sample-word-bank.json";
 import App from "./App";
 import { getProgress, getWordBank, resetAllData, saveWordBank } from "./db";
+import { lookupWord } from "./dictionary";
 import { validateWordBank } from "./validation";
+
+vi.mock("./dictionary", () => ({ lookupWord: vi.fn() }));
 
 describe("App word-bank controls", () => {
   beforeEach(async () => {
+    vi.mocked(lookupWord).mockReset();
     await resetAllData();
     await saveWordBank(validateWordBank(sample));
   });
@@ -57,6 +61,12 @@ describe("App word-bank controls", () => {
   });
 
   it("adds a searched custom word and puts it in the overview list", async () => {
+    vi.mocked(lookupWord).mockResolvedValue({
+      headword: "cue",
+      meanings: ["提示", "暗示"],
+      partOfSpeech: "n. / v.",
+      phonetic: "kjuː",
+    });
     render(<App />);
     const navigation = await screen.findByRole("navigation", { name: "主导航" });
     fireEvent.click(within(navigation).getByRole("button", { name: /词库/ }));
@@ -64,8 +74,11 @@ describe("App word-bank controls", () => {
     fireEvent.click(await screen.findByRole("button", { name: /添加到我的词库/ }));
     expect(await screen.findByRole("dialog", { name: "添加自己的单词" })).toBeInTheDocument();
     expect(screen.getByLabelText("英文单词")).toHaveValue("cue");
-    fireEvent.change(screen.getByLabelText("中文释义"), { target: { value: "提示；暗示" } });
-    fireEvent.change(screen.getByLabelText("词性"), { target: { value: "n. / v." } });
+    expect(await screen.findByText(/已自动填入，请核对或修改后再保存/)).toBeInTheDocument();
+    expect(lookupWord).toHaveBeenCalledWith("cue");
+    expect(screen.getByLabelText("中文释义")).toHaveValue("提示；暗示");
+    expect(screen.getByLabelText("词性")).toHaveValue("n. / v.");
+    expect(screen.getByLabelText("音标")).toHaveValue("kjuː");
     fireEvent.click(screen.getByRole("button", { name: "添加到词库" }));
 
     expect(await screen.findByRole("button", { name: /cue.*自定义/ })).toBeInTheDocument();

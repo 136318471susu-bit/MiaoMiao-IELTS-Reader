@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent } from "react";
 import { buildReadingPrompt, parseArticleResult, splitHighlightedText } from "./ai";
+import { lookupWord } from "./dictionary";
 import {
   deleteArticle,
   deleteRecord,
@@ -743,6 +744,49 @@ function CustomWordModal({ initialHeadword, onClose, onSave }: { initialHeadword
   const [rawPhonetic, setRawPhonetic] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [lookupState, setLookupState] = useState<{ kind: "idle" | "waiting" | "loading" | "success" | "error"; message: string }>({ kind: "idle", message: "输入英文后会自动查询" });
+  const lookupRequest = useRef(0);
+  const lookupTimer = useRef<number | undefined>(undefined);
+
+  const performLookup = async (value: string) => {
+    if (lookupTimer.current) window.clearTimeout(lookupTimer.current);
+    const normalized = value.trim().toLowerCase();
+    if (!normalized || !/^[a-z][a-z' -]*$/i.test(normalized)) return;
+    const request = ++lookupRequest.current;
+    setLookupState({ kind: "loading", message: `正在查询 ${normalized} 的词典信息…` });
+    try {
+      const result = await lookupWord(normalized);
+      if (request !== lookupRequest.current) return;
+      setMeaningText(result.meanings.join("；"));
+      setPartOfSpeech(result.partOfSpeech);
+      setRawPhonetic(result.phonetic);
+      setError("");
+      setLookupState({ kind: "success", message: "已自动填入，请核对或修改后再保存" });
+    } catch (lookupError) {
+      if (request !== lookupRequest.current) return;
+      setLookupState({ kind: "error", message: lookupError instanceof Error ? lookupError.message : "查询失败，可以重试或手动填写" });
+    }
+  };
+
+  useEffect(() => {
+    const normalized = headword.trim().toLowerCase();
+    lookupRequest.current += 1;
+    if (lookupTimer.current) window.clearTimeout(lookupTimer.current);
+    if (!normalized) {
+      setLookupState({ kind: "idle", message: "输入英文后会自动查询" });
+      return;
+    }
+    if (!/^[a-z][a-z' -]*$/i.test(normalized)) {
+      setLookupState({ kind: "error", message: "请先输入有效的英文单词" });
+      return;
+    }
+    setLookupState({ kind: "waiting", message: "停止输入后将自动查询…" });
+    lookupTimer.current = window.setTimeout(() => performLookup(normalized), 650);
+    return () => {
+      if (lookupTimer.current) window.clearTimeout(lookupTimer.current);
+      lookupRequest.current += 1;
+    };
+  }, [headword]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -766,13 +810,13 @@ function CustomWordModal({ initialHeadword, onClose, onSave }: { initialHeadword
       <button className="close-button" onClick={onClose} aria-label="关闭">×</button>
       <p className="eyebrow">我的雅思词</p>
       <h2>添加自己的单词</h2>
-      <p className="helper-text">新增后会自动放入“过词标记”，方便下次重点再看。</p>
+      <p className="helper-text">输入英文后自动查询中文释义、词性和音标，核对后即可添加。</p>
       <form onSubmit={submit}>
-        <label>英文单词 <span>必填</span><input autoFocus value={headword} onChange={(event) => setHeadword(event.target.value)} placeholder="例如 cue" aria-label="英文单词" /></label>
-        <label>中文释义 <span>必填</span><textarea value={meaningText} onChange={(event) => setMeaningText(event.target.value)} placeholder="多个释义可用分号分隔，例如：提示；暗示" aria-label="中文释义" rows={3} /></label>
-        <div className="custom-word-row"><label>词性 <span>可选</span><input value={partOfSpeech} onChange={(event) => setPartOfSpeech(event.target.value)} placeholder="例如 n. / v." aria-label="词性" /></label><label>音标 <span>可选</span><input value={rawPhonetic} onChange={(event) => setRawPhonetic(event.target.value)} placeholder="例如 kjuː" aria-label="音标" /></label></div>
+        <div className="dictionary-query-field"><label>英文单词 <span>必填</span><div><input autoFocus value={headword} onChange={(event) => setHeadword(event.target.value)} placeholder="例如 cue" aria-label="英文单词" /><button type="button" onClick={() => performLookup(headword)} disabled={lookupState.kind === "loading" || !headword.trim()}>{lookupState.kind === "loading" ? "查询中…" : "自动查询"}</button></div></label><p className={`dictionary-lookup-status ${lookupState.kind}`} role="status">{lookupState.kind === "success" ? "✓ " : lookupState.kind === "error" ? "! " : ""}{lookupState.message}</p></div>
+        <label>中文释义 <span>自动填入，可修改</span><textarea value={meaningText} onChange={(event) => setMeaningText(event.target.value)} placeholder="多个释义可用分号分隔，例如：提示；暗示" aria-label="中文释义" rows={3} /></label>
+        <div className="custom-word-row"><label>词性 <span>自动填入，可修改</span><input value={partOfSpeech} onChange={(event) => setPartOfSpeech(event.target.value)} placeholder="例如 n. / v." aria-label="词性" /></label><label>音标 <span>自动填入，可修改</span><input value={rawPhonetic} onChange={(event) => setRawPhonetic(event.target.value)} placeholder="例如 kjuː" aria-label="音标" /></label></div>
         {error && <p className="inline-error" role="alert">{error}</p>}
-        <p className="custom-word-privacy">只保存在当前设备；导出完整备份时会一起保存。</p>
+        <p className="custom-word-privacy">查询时只会把当前单词发送给 Wiktionary 和在线翻译服务，不会发送你的词库或学习记录。保存后仍只存于当前设备。</p>
         <div className="custom-word-actions"><button type="button" className="secondary-button" onClick={onClose}>取消</button><button type="submit" className="primary-button" disabled={saving}>{saving ? "正在添加…" : "添加到词库"}</button></div>
       </form>
     </section>
